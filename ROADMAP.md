@@ -68,7 +68,16 @@ Done as the first step: every run writes the cut points to `cuts.json`
 all of them, those of one photo, or a single one. The GUI edits that file
 and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hq run`.
 `cuts.json` also holds each frame's whole detected midline before cutting,
-so the GUI can show where a point can be dragged to.
+so the GUI can show where a point can be dragged to. A correction 1 to 5 mm
+off the line re-traces the midline along the stem to it (first version;
+tested on five bent tops of Sarah's series).
+
+Open for the re-tracing:
+- A correction changes only its own photo, so a bent top corrected in one
+  photo jumps against its uncorrected neighbours. Possibly: carry a
+  re-traced top over to nearby photos, or correct every photo in the GUI.
+- On stems that show as two bright edges it can hop between the edges
+  (a small step, about 0.3 mm, on Sarah's seedling 25).
 
 ## Other open items
 

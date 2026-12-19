@@ -609,6 +609,40 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             }
         }
     }
+    // Corrections off the detected line [1 to 5 mm]: re-trace the line to
+    // them first, so the cut lands on them
+    let mut retraced = Vec::new();
+    let mut destriped: std::collections::HashMap<usize, Gray> = Default::default();
+    for c in &corr.corrections {
+        let Some(f) = names.iter().position(|n| *n == c.image) else {
+            continue;
+        };
+        let Some(Some(d)) = tracks
+            .get_mut(c.seedling.wrapping_sub(1))
+            .map(|t| t.frames[f].as_mut())
+        else {
+            continue;
+        };
+        let pt = [c.y, c.x];
+        let off = cuts::nearest(&d.path, pt, 0).map_or(0.0, |q| q.1);
+        if off <= p.pix_per_mm || off > cuts::RETRACE_MM * p.pix_per_mm {
+            continue;
+        }
+        if !destriped.contains_key(&f) {
+            let g = load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))?;
+            destriped.insert(f, filters::destripe(&g, 2001, 8));
+        }
+        if cuts::retrace(&destriped[&f], d, pt, c.cut) {
+            retraced.push((c.seedling, f, c.cut));
+        }
+    }
+    drop(destriped);
+    if !retraced.is_empty() {
+        log(format!(
+            "{} midline(s) re-traced to a correction off the detected line",
+            retraced.len()
+        ));
+    }
     let manual = |number: usize, f: usize, end: cuts::End| corr.get(&names[f], number, end);
     let mut skipped = Vec::new();
     let uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
@@ -628,6 +662,18 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         &manual,
         &mut skipped,
     );
+    for &(number, f, end) in &retraced {
+        if let Some(d) = tracks[number - 1].frames[f].as_mut() {
+            let c = if end == cuts::End::Top {
+                &mut d.top_cut
+            } else {
+                &mut d.bottom_cut
+            };
+            if let Some(c) = c.as_mut().filter(|c| c.corrected) {
+                c.retraced = true;
+            }
+        }
+    }
     for (number, f, end, why) in &skipped {
         log(format!(
             "  warning: {} cut correction for seedling {number} in {} ignored: {why}",

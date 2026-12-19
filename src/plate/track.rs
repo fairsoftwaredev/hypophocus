@@ -32,7 +32,7 @@ pub type Skipped = (usize, usize, End, &'static str);
 fn corrected(d: &Detection, p: [f64; 2], ppm: f64) -> Result<usize, &'static str> {
     match nearest(&d.path, p, 0) {
         Some((i, dist)) if dist <= ppm => Ok(i),
-        _ => Err("more than 1 mm from the midline"),
+        _ => Err("too far from the midline [more than 5 mm, or it could not be re-traced]"),
     }
 }
 
@@ -98,6 +98,7 @@ pub fn cut_at_junctions(
                 at: d.path[k],
                 auto: k_auto.map(|i| d.path[i]),
                 corrected: by_hand,
+                retraced: false,
             });
             if k + 1 < n {
                 d.path.truncate(k + 1);
@@ -196,6 +197,7 @@ pub fn cut_at_cotyledons(
                 at: d.path[k],
                 auto: k_auto.map(|i| d.path[i]),
                 corrected: by_hand,
+                retraced: false,
             });
             if k == 0 {
                 continue;
@@ -462,10 +464,8 @@ mod tests {
         assert!(top.corrected && top.auto.is_none() && top.at == [20.0, 50.0]);
         assert!(d.bottom_cut.unwrap().corrected);
         // the far point is skipped
-        assert_eq!(
-            skipped,
-            vec![(1, 2, End::Top, "more than 1 mm from the midline")]
-        );
+        assert_eq!(skipped.len(), 1);
+        assert_eq!((skipped[0].0, skipped[0].1, skipped[0].2), (1, 2, End::Top));
         assert_eq!(f[2].as_ref().unwrap().path.len(), 100);
     }
 

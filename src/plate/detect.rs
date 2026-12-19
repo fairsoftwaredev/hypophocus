@@ -58,6 +58,9 @@ pub struct CutPoint {
     pub auto: Option<[f64; 2]>,
     /// `at` comes from a correction by hand
     pub corrected: bool,
+    /// The midline was re-traced to `at` [a correction off the detected
+    /// line]
+    pub retraced: bool,
 }
 
 /// Arc length of a path.

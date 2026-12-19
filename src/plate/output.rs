@@ -543,7 +543,7 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
         Some(c) => json!({
             "x": r1(c.at[1]),
             "y": r1(c.at[0]),
-            "source": if c.corrected { "corrected" } else { "auto" },
+            "source": if c.retraced { "retraced" } else if c.corrected { "corrected" } else { "auto" },
             "auto": c.auto.map_or(Value::Null, xy),
         }),
     };
@@ -551,7 +551,7 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
     let mut s = String::from("{\n");
     let head = json!({
         "version": 1,
-        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto or corrected [from cut_corrections.json]; auto: where the automatic detection would have cut. uncut: the whole detected midline before cutting [x, y, base to apex]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto, corrected [from cut_corrections.json] or retraced [corrected, and the midline re-traced to a point off the detected line]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
         "corrections_file": super::cuts::CORRECTIONS,
     });
     for (k, v) in head.as_object().unwrap() {

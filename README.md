@@ -114,7 +114,15 @@ set them is planned; until then by hand]:
   at its point nearest to `x`, `y`. Only that frame changes; the other
   frames keep their automatic cut. Corrections apply even with
   `cut_root` / `cut_cotyledons` off.
-- A point more than 1 mm from that seedling's midline is ignored with a
+- A point 1 to 5 mm off the detected midline [e.g. where the line stopped
+  at a bend but the stem goes on to the cotyledons] re-traces the line:
+  `hq` follows the stem from the point to the line, through bright and
+  dark line-like pixels, and uses that instead of the line beyond where
+  they meet. Length, tip angle, curvature and growth are then measured on
+  the re-traced line. `cuts.json` marks such points `retraced`. Check the
+  result in `previews/`: across faint or crossing parts it can take a
+  wrong way.
+- A point more than 5 mm from that seedling's midline is ignored with a
   warning [e.g. when changed settings have renumbered the seedlings].
 - `hq run` only reads the file and never overwrites it.
 - To delete corrections:

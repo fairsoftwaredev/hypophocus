@@ -11,9 +11,12 @@
 //! and an end [top or bottom] and gives a point in the image [x, y
 //! full-size pixels]; that frame's midline is cut at its point nearest to
 //! it. Only that frame changes: the other frames keep their automatic cut.
-//! A point further than 1 mm from the seedling's midline is ignored with a
-//! warning [e.g. after a change of settings has renumbered the seedlings].
+//! A point 1 to 5 mm off the midline first re-traces the line along the
+//! stem to it [retrace]; one further away is ignored with a warning [e.g.
+//! after a change of settings has renumbered the seedlings].
 
+use super::detect::{arc_len, smooth_path, Detection};
+use super::filters::{percentile, sato_bright, Gray};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -156,6 +159,224 @@ pub fn nearest(path: &[[f64; 2]], p: [f64; 2], from: usize) -> Option<(usize, f6
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// Largest distance of a correction from the detected midline that is
+/// re-traced [mm]; nearer than 1 mm the midline is only cut.
+pub const RETRACE_MM: f64 = 5.0;
+
+/// Re-trace the midline of `d` to the point `p` [row, col], set by hand
+/// off the detected line: the cheapest way from `p` to the line through
+/// bright, line-like pixels [a ridge filter on the image around them].
+/// For the top, the new piece replaces the line above where it joins; for
+/// the bottom, the line below. `g` is the destriped frame. Returns false
+/// when no way was found.
+pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
+    let n = d.path.len();
+    if !(p[0] >= 0.0 && p[1] >= 0.0 && p[0] < g.h as f64 - 0.5 && p[1] < g.w as f64 - 0.5) {
+        return false;
+    }
+    let Some((_, dmin)) = nearest(&d.path, p, 0) else {
+        return false;
+    };
+    // The image around the point and the line nearby
+    let rad = 1.5 * dmin + 30.0;
+    let (r0, c0) = (
+        (p[0] - rad).floor().max(0.0) as usize,
+        (p[1] - rad).floor().max(0.0) as usize,
+    );
+    let (r1, c1) = (
+        ((p[0] + rad).ceil() as usize).min(g.h - 1),
+        ((p[1] + rad).ceil() as usize).min(g.w - 1),
+    );
+    if r1 <= r0 + 4 || c1 <= c0 + 4 {
+        return false;
+    }
+    let (h, w) = (r1 - r0 + 1, c1 - c0 + 1);
+    let mut crop = Gray::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            crop.d[y * w + x] = g.at(r0 + y, c0 + x);
+        }
+    }
+    // Bright and dark lines: in focus a stem is bright, but thin or bent
+    // parts often show as a dark line between two faint bright edges
+    let sig = [2.0, 3.0, 4.0, 5.0];
+    let mut ridge = sato_bright(&crop, &sig);
+    let mut neg = crop.clone();
+    neg.d.iter_mut().for_each(|v| *v = -*v);
+    let dark = sato_bright(&neg, &sig);
+    ridge
+        .d
+        .iter_mut()
+        .zip(&dark.d)
+        .for_each(|(a, b)| *a = a.max(*b));
+    let top = percentile(&ridge.d, 99.0).max(1e-6);
+    let cost: Vec<f64> = ridge
+        .d
+        .iter()
+        .map(|&v| 1.0 / (0.03 + (v / top).clamp(0.0, 1.0) as f64))
+        .collect();
+    // Where it may join the line: the upper three quarters for the top,
+    // the lower three quarters for the bottom
+    let allowed = match end {
+        End::Top => 0..(3 * n / 4).max(1),
+        End::Bottom => n / 4..n,
+    };
+    let mut target = vec![usize::MAX; w * h];
+    for i in allowed {
+        let (y, x) = (d.path[i][0].round() as i64, d.path[i][1].round() as i64);
+        for (dy, dx) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (yy, xx) = (y + dy - r0 as i64, x + dx - c0 as i64);
+            if (0..h as i64).contains(&yy) && (0..w as i64).contains(&xx) {
+                target[yy as usize * w + xx as usize] = i;
+            }
+        }
+    }
+    // Cheapest path from the point [Dijkstra, 8 neighbours]
+    let start = (p[0].round() as usize - r0) * w + (p[1].round() as usize - c0);
+    let mut dist = vec![f64::INFINITY; w * h];
+    let mut from = vec![usize::MAX; w * h];
+    let mut heap = std::collections::BinaryHeap::new();
+    dist[start] = 0.0;
+    heap.push(Node(0.0, start));
+    let mut hit = None;
+    while let Some(Node(dv, i)) = heap.pop() {
+        if dv > dist[i] {
+            continue;
+        }
+        if target[i] != usize::MAX {
+            hit = Some(i);
+            break;
+        }
+        let (y, x) = ((i / w) as i64, (i % w) as i64);
+        for (dy, dx) in [
+            (-1, -1),
+            (-1, 0),
+            (-1, 1),
+            (0, -1),
+            (0, 1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+        ] {
+            let (yy, xx) = (y + dy, x + dx);
+            if !(0..h as i64).contains(&yy) || !(0..w as i64).contains(&xx) {
+                continue;
+            }
+            let k = yy as usize * w + xx as usize;
+            let step = if dy != 0 && dx != 0 {
+                std::f64::consts::SQRT_2
+            } else {
+                1.0
+            };
+            let nd = dv + step * 0.5 * (cost[i] + cost[k]);
+            if nd < dist[k] {
+                dist[k] = nd;
+                from[k] = i;
+                heap.push(Node(nd, k));
+            }
+        }
+    }
+    let Some(hit) = hit else { return false };
+    let j = target[hit];
+    // The pixels from the point to the line, every 2 pixels, centred on
+    // the stem
+    let mut chain = vec![hit];
+    while *chain.last().unwrap() != start {
+        chain.push(from[*chain.last().unwrap()]);
+    }
+    chain.reverse();
+    let px: Vec<[f64; 2]> = chain
+        .iter()
+        .map(|&i| [(r0 + i / w) as f64, (c0 + i % w) as f64])
+        .collect();
+    let mut new = resample(&smooth_path(&px, 4.0), 2.0);
+    // Drop the end that overlaps the line
+    new.pop();
+    if new.len() < 2 {
+        return false;
+    }
+    // Not moved onto the brightest line across [refine]: the piece may run
+    // along a dark line
+    let k = new.len();
+    let (mut wd, mut ct) = (vec![f64::NAN; k], vec![f64::NAN; k]);
+    match end {
+        End::Top => {
+            // new runs from the point down to the line: the new apex first
+            let m = new.len();
+            new.extend_from_slice(&d.path[j..]);
+            wd.extend_from_slice(&d.width[j..]);
+            ct.extend_from_slice(&d.contrast[j..]);
+            d.junction = d.junction.and_then(|k| k.checked_sub(j)).map(|k| k + m);
+            d.cotyledons = None;
+        }
+        End::Bottom => {
+            new.reverse();
+            wd.reverse();
+            ct.reverse();
+            let mut path = d.path[..=j].to_vec();
+            path.extend(new);
+            new = path;
+            let mut w0 = d.width[..=j].to_vec();
+            w0.extend(wd);
+            wd = w0;
+            let mut c0 = d.contrast[..=j].to_vec();
+            c0.extend(ct);
+            ct = c0;
+            d.junction = None;
+            d.cotyledons = d.cotyledons.filter(|&k| k <= j);
+        }
+    }
+    d.path = new;
+    d.width = wd;
+    d.contrast = ct;
+    d.ext = 0;
+    d.length = arc_len(&d.path);
+    true
+}
+
+/// A queue entry: cost so far, pixel [cheapest first].
+struct Node(f64, usize);
+
+impl PartialEq for Node {
+    fn eq(&self, o: &Self) -> bool {
+        self.0 == o.0
+    }
+}
+impl Eq for Node {}
+impl PartialOrd for Node {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Node {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        o.0.total_cmp(&self.0)
+    }
+}
+
+/// Points every `step` pixels along `p`, from its first point.
+fn resample(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let mut out = vec![p[0]];
+    let mut left = step;
+    for w in p.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let mut t = 0.0;
+        while l - t >= left {
+            t += left;
+            out.push([a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l]);
+            left = step;
+        }
+        left -= l - t;
+    }
+    if let Some(&last) = p.last() {
+        if out.last() != Some(&last) {
+            out.push(last);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +409,64 @@ mod tests {
         // all
         assert_eq!(k.remove(None, None, None), 1);
         assert!(k.corrections.is_empty());
+    }
+
+    #[test]
+    fn retrace_follows_a_bent_top() {
+        // A bright L: up from row 150 to row 50 at column 120, then left to
+        // column 40. The detected line is only the vertical part.
+        let mut g = Gray::new(200, 200);
+        for y in 0..200 {
+            for x in 0..200 {
+                let dv = if x <= 120 {
+                    (y as f64 - 50.0).abs()
+                } else {
+                    1e9
+                };
+                let dh = if y >= 50 {
+                    (x as f64 - 120.0).abs()
+                } else {
+                    1e9
+                };
+                let horiz = if (40..=120).contains(&x) { dv } else { 1e9 };
+                let vert = if (50..=150).contains(&y) { dh } else { 1e9 };
+                let d = horiz.min(vert);
+                g.d[y * 200 + x] = (100.0 * (-d * d / 8.0).exp()) as f32;
+            }
+        }
+        let path: Vec<[f64; 2]> = (0..50).map(|i| [60.0 + 2.0 * i as f64, 120.0]).collect();
+        let mut d = Detection {
+            length: arc_len(&path),
+            width: vec![5.0; 50],
+            contrast: vec![1.0; 50],
+            path,
+            ext: 0,
+            c: 1.0,
+            w: 5.0,
+            xres: 0.0,
+            dx: 0.0,
+            dy: 98.0,
+            bg: 0.0,
+            border: false,
+            junction: Some(45),
+            cotyledons: None,
+            top_cut: None,
+            bottom_cut: None,
+            reject: String::new(),
+        };
+        assert!(retrace(&g, &mut d, [50.0, 45.0], End::Top));
+        // starts at the point, runs along the row, then down the column
+        assert!((d.path[0][0] - 50.0).abs() < 2.0 && (d.path[0][1] - 45.0).abs() < 2.0);
+        let horiz = d.path.iter().take_while(|q| q[1] < 110.0).count();
+        assert!(horiz > 25);
+        assert!(d.path.iter().take(horiz).all(|q| (q[0] - 50.0).abs() < 3.0));
+        assert_eq!(d.path.last().unwrap(), &[158.0, 120.0]);
+        assert_eq!(
+            (d.path.len(), d.width.len(), d.contrast.len()),
+            (d.path.len(), d.path.len(), d.path.len())
+        );
+        // the junction still points at the same place
+        assert_eq!(d.path[d.junction.unwrap()], [150.0, 120.0]);
     }
 
     #[test]
