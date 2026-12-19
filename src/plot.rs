@@ -792,6 +792,16 @@ impl Picture {
     pub fn save(&self, path: &Path) -> Result<()> {
         self.cv.save(path)
     }
+
+    /// Width and height.
+    pub fn size(&self) -> (usize, usize) {
+        (self.cv.w, self.cv.h)
+    }
+
+    /// The pixels, row by row.
+    pub fn pixels(&self) -> &[[u8; 3]] {
+        &self.cv.px
+    }
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ pub mod filters;
 pub mod fit;
 pub mod output;
 pub mod regr;
+pub mod timelapse;
 pub mod track;
 
 use crate::bending::BendingParams;
@@ -245,6 +246,8 @@ pub struct PlatePlot {
     pub tip_angle_range: [f64; 2],
     /// Colour range of the curvature map [degrees / mm]
     pub curvature_range: [f64; 2],
+    /// Write timelapse/: an animated GIF per seedling and per group
+    pub timelapse: bool,
 }
 
 impl Default for PlatePlot {
@@ -253,6 +256,7 @@ impl Default for PlatePlot {
             regr_range: [0.0, 0.6],
             tip_angle_range: [0.0, 0.0],
             curvature_range: [-60.0, 60.0],
+            timelapse: true,
         }
     }
 }
@@ -416,6 +420,98 @@ pub struct PlateResult {
     /// Each seedling's midline per frame before it was cut [apex first,
     /// row, col; None where not found]
     pub uncut: Vec<Vec<Option<Vec<[f64; 2]>>>>,
+    /// Each seedling's part of every frame, for the timelapse [None: not
+    /// made]
+    pub clips: Vec<Option<Clip>>,
+}
+
+/// A seedling's part of every frame, scaled down: the area its midlines
+/// cover in all frames, with a margin.
+pub struct Clip {
+    /// Top left corner [row, col, full-size pixels]
+    pub y0: f64,
+    pub x0: f64,
+    /// Clip pixels per full-size pixel
+    pub scale: f64,
+    pub w: usize,
+    pub h: usize,
+    /// Grey pixels per frame [row by row]
+    pub frames: Vec<Vec<u8>>,
+}
+
+/// Highest timelapse clip [pixels].
+const CLIP_HEIGHT: f64 = 360.0;
+
+impl Clip {
+    /// The clip of seedling midlines `lines` [row, col; every frame]:
+    /// empty pixels yet. None when no midline was found.
+    fn around(lines: &[Option<Vec<[f64; 2]>>], ppm: f64, nf: usize) -> Option<Clip> {
+        let pts = lines.iter().flatten().flatten();
+        let (mut r0, mut r1, mut c0, mut c1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in pts {
+            r0 = r0.min(p[0]);
+            r1 = r1.max(p[0]);
+            c0 = c0.min(p[1]);
+            c1 = c1.max(p[1]);
+        }
+        if r0 > r1 {
+            return None;
+        }
+        // Room for the cotyledons and the hook
+        let m = 1.5 * ppm;
+        let (mut r0, r1, mut c0, mut c1) = (r0 - m, r1 + m, c0 - m, c1 + m);
+        r0 -= 0.5 * ppm;
+        // Not narrower than a third of the height
+        let (hh, ww) = (r1 - r0, c1 - c0);
+        if ww < hh / 3.0 {
+            let mid = 0.5 * (c0 + c1);
+            c0 = mid - hh / 6.0;
+            c1 = mid + hh / 6.0;
+        }
+        let scale = (CLIP_HEIGHT / (r1 - r0)).min(1.0);
+        let (w, h) = (
+            ((c1 - c0) * scale).round().max(1.0) as usize,
+            ((r1 - r0) * scale).round().max(1.0) as usize,
+        );
+        Some(Clip {
+            y0: r0,
+            x0: c0,
+            scale,
+            w,
+            h,
+            frames: vec![Vec::new(); nf],
+        })
+    }
+
+    /// This clip's pixels of frame `g` [grey from `lo` to `hi`; black
+    /// outside the frame]: each the mean of the pixels it covers.
+    fn cut(&self, g: &Gray, lo: f32, hi: f32) -> Vec<u8> {
+        let mut px = vec![0u8; self.w * self.h];
+        let span = |o: usize, start: f64| {
+            let a = (start + o as f64 / self.scale).floor() as i64;
+            let b = ((start + (o + 1) as f64 / self.scale).floor() as i64).max(a + 1);
+            (a, b)
+        };
+        for oy in 0..self.h {
+            let (ya, yb) = span(oy, self.y0);
+            for ox in 0..self.w {
+                let (xa, xb) = span(ox, self.x0);
+                let (mut sum, mut n) = (0.0f64, 0usize);
+                for y in ya.max(0)..yb.min(g.h as i64) {
+                    for x in xa.max(0)..xb.min(g.w as i64) {
+                        sum += g.at(y as usize, x as usize) as f64;
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    let v = (sum / n as f64) as f32;
+                    px[oy * self.w + ox] =
+                        (((v - lo) / (hi - lo).max(1e-6)).clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+        }
+        px
+    }
 }
 
 /// Fitted curves.
@@ -878,8 +974,27 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         }
     }
 
-    // 3. Profiles along the stems, and previews [frames read again]
+    // 3. Profiles along the stems, previews and timelapse clips [frames
+    // read again]
     let want_prev = |f: usize| cfg.data.previews || f == 0 || f == nf - 1;
+    let mut clips: Vec<Option<Clip>> = if cfg.plot.timelapse {
+        uncut
+            .iter()
+            .enumerate()
+            .map(|(k, lines)| {
+                let n = tracks[k].number;
+                let left_out = (!cfg.data.select.is_empty() && !cfg.data.select.contains(&n))
+                    || cfg.data.exclude.contains(&n);
+                if left_out && cfg.groups.of(n).is_none() {
+                    None
+                } else {
+                    Clip::around(lines, p.pix_per_mm, nf)
+                }
+            })
+            .collect()
+    } else {
+        (0..tracks.len()).map(|_| None).collect()
+    };
     let mut profiles: Vec<Vec<Option<Vec<f64>>>> = vec![vec![None; nf]; tracks.len()];
     let mut previews = Vec::new();
     let idx: Vec<usize> = (0..nf).collect();
@@ -889,12 +1004,13 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 usize,
                 Vec<Option<Vec<f64>>>,
                 Option<(usize, usize, Vec<u8>)>,
+                Vec<Option<Vec<u8>>>,
             )>,
         > = chunk
             .par_iter()
             .map(|&f| {
-                if !cfg.growth.regr && !want_prev(f) {
-                    return Ok((f, Vec::new(), None));
+                if !cfg.growth.regr && !want_prev(f) && !cfg.plot.timelapse {
+                    return Ok((f, Vec::new(), None, Vec::new()));
                 }
                 let g = load_gray(&frames[f])?;
                 let pr = if cfg.growth.regr {
@@ -909,11 +1025,30 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 } else {
                     Vec::new()
                 };
-                Ok((f, pr, want_prev(f).then(|| preview(&g))))
+                // The grey range of the whole frame [from a sample]
+                let cl = if clips.iter().any(|c| c.is_some()) {
+                    let sample: Vec<f32> = g.d.iter().step_by(13).copied().collect();
+                    let (lo, hi) = (
+                        filters::percentile(&sample, 1.0),
+                        filters::percentile(&sample, 99.8),
+                    );
+                    clips
+                        .iter()
+                        .map(|c| c.as_ref().map(|c| c.cut(&g, lo, hi)))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                Ok((f, pr, want_prev(f).then(|| preview(&g)), cl))
             })
             .collect();
         for r in part {
-            let (f, pr, pv) = r?;
+            let (f, pr, pv, cl) = r?;
+            for (k, px) in cl.into_iter().enumerate() {
+                if let (Some(c), Some(px)) = (clips[k].as_mut(), px) {
+                    c.frames[f] = px;
+                }
+            }
             for (k, v) in pr.into_iter().enumerate() {
                 profiles[k][f] = v;
             }
@@ -1038,6 +1173,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         counts,
         previews,
         uncut,
+        clips,
     })
 }
 

@@ -25,6 +25,8 @@
 //!   seedling's midline per frame [x, y pixels, base to apex]
 //! - `cuts.json`: every cut point per seedling and frame [super::cuts];
 //!   `overview.png` marks them [white: automatic, cyan: corrected by hand]
+//! - `timelapse/`: an animated GIF per seedling and per group
+//!   [super::timelapse; `plot.timelapse`]
 
 use super::fit::{
     bending_curve, bending_summary, growth_curve, growth_summary, BendingSummary, Fit,
@@ -40,15 +42,15 @@ use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-const RED: [u8; 3] = [235, 40, 40];
-const ORANGE: [u8; 3] = [255, 150, 0];
+pub(super) const RED: [u8; 3] = [235, 40, 40];
+pub(super) const ORANGE: [u8; 3] = [255, 150, 0];
 const GREY: [u8; 3] = [140, 140, 140];
-const BROWN: [u8; 3] = [150, 85, 40];
-const YELLOW: [u8; 3] = [255, 230, 0];
-const WHITE: [u8; 3] = [255, 255, 255];
-const CYAN: [u8; 3] = [0, 220, 255];
+pub(super) const BROWN: [u8; 3] = [150, 85, 40];
+pub(super) const YELLOW: [u8; 3] = [255, 230, 0];
+pub(super) const WHITE: [u8; 3] = [255, 255, 255];
+pub(super) const CYAN: [u8; 3] = [0, 220, 255];
 
-fn colour(u: &Use) -> [u8; 3] {
+pub(super) fn colour(u: &Use) -> [u8; 3] {
     match u {
         Use::Used => RED,
         Use::Flagged(_) => ORANGE,
@@ -208,6 +210,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         .collect();
 
     write_previews(cfg, r, &dir)?;
+    super::timelapse::write(cfg, r, &dir)?;
 
     // Seedlings and lengths
     let mut s = String::from(

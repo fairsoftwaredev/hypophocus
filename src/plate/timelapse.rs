@@ -1,0 +1,269 @@
+//! `timelapse/` in the output folder: an animated GIF per seedling
+//! [`seedling_<n>.gif`] and per group [`group_<name>.gif`, up to 3
+//! seedlings a row], the analysed midline and cut points drawn on.
+
+use super::output::{colour, BROWN, CYAN, ORANGE, RED, WHITE, YELLOW};
+use super::{Clip, PlateConfig, PlateResult};
+use crate::plot::Picture;
+use anyhow::{Context, Result};
+use rayon::prelude::*;
+use std::path::Path;
+
+/// Time each photo is shown [1/100 s]; the last one longer.
+const DELAY: u16 = 25;
+const LAST_DELAY: u16 = 150;
+/// Seedlings in a row of a group's timelapse.
+const PER_ROW: usize = 3;
+/// Highest group timelapse [pixels; scaled down beyond].
+const GROUP_HEIGHT: usize = 1200;
+/// Grey levels in the palette; the rest are the drawing colours.
+const GREYS: usize = 128;
+const ACCENTS: [[u8; 3]; 6] = [RED, ORANGE, BROWN, YELLOW, CYAN, WHITE];
+
+/// An RGB picture: width, height, pixels row by row.
+type Rgb = (usize, usize, Vec<[u8; 3]>);
+
+/// Seedling `k` in frame `f`, drawn on its clip; `title` on top.
+fn seedling_frame(r: &PlateResult, k: usize, c: &Clip, f: usize, title: &str) -> Result<Rgb> {
+    let mut pic = Picture::new(c.w, c.h)?;
+    if !c.frames[f].is_empty() {
+        pic.grey(0, 0, c.w, c.h, &c.frames[f]);
+    }
+    let at = |q: [f64; 2]| ((q[1] - c.x0) * c.scale, (q[0] - c.y0) * c.scale);
+    match r.tracks[k].frames[f].as_ref() {
+        Some(d) => {
+            let pts: Vec<[f64; 2]> = d
+                .path
+                .iter()
+                .map(|&q| {
+                    let (x, y) = at(q);
+                    [x, y]
+                })
+                .collect();
+            pic.polyline(&pts, 2.0, colour(&r.uses[k]));
+            for cut in [d.top_cut, d.bottom_cut].iter().flatten() {
+                if cut.carried_from.is_some() {
+                    pic.ring(at(cut.at), 3.5, 1.5, CYAN);
+                } else if cut.corrected {
+                    pic.dot(at(cut.at), 3.5, CYAN);
+                } else {
+                    pic.dot(at(cut.at), 2.5, WHITE);
+                }
+            }
+        }
+        None => pic.label("not found", 6.0, c.h as f64 - 24.0, 16.0, WHITE),
+    }
+    pic.label(title, 6.0, 4.0, 18.0, YELLOW);
+    let (w, h) = pic.size();
+    Ok((w, h, pic.pixels().to_vec()))
+}
+
+/// The palette index of a pixel: a grey level, or the nearest drawing
+/// colour where it is coloured.
+fn index(p: [u8; 3]) -> u8 {
+    let (mx, mn) = (p.iter().max().unwrap(), p.iter().min().unwrap());
+    if mx - mn < 40 {
+        let v = (p[0] as u32 + p[1] as u32 + p[2] as u32) / 3;
+        return ((v * (GREYS as u32 - 1) + 127) / 255) as u8;
+    }
+    let d = |c: [u8; 3]| {
+        (0..3)
+            .map(|i| (p[i] as i32 - c[i] as i32).pow(2))
+            .sum::<i32>()
+    };
+    let k = (0..ACCENTS.len() - 1)
+        .min_by_key(|&k| d(ACCENTS[k]))
+        .unwrap();
+    (GREYS + k) as u8
+}
+
+fn palette() -> Vec<u8> {
+    let mut pal = Vec::with_capacity(3 * (GREYS + ACCENTS.len()));
+    for i in 0..GREYS {
+        let v = (i * 255 / (GREYS - 1)) as u8;
+        pal.extend_from_slice(&[v, v, v]);
+    }
+    for c in ACCENTS {
+        pal.extend_from_slice(&c);
+    }
+    pal
+}
+
+fn save_gif(path: &Path, frames: &[Rgb]) -> Result<()> {
+    let (w, h) = (frames[0].0, frames[0].1);
+    let file = std::io::BufWriter::new(
+        std::fs::File::create(path)
+            .with_context(|| format!("could not write {}", path.display()))?,
+    );
+    let pal = palette();
+    let mut enc = gif::Encoder::new(file, w as u16, h as u16, &pal)?;
+    enc.set_repeat(gif::Repeat::Infinite)?;
+    for (i, (fw, fh, px)) in frames.iter().enumerate() {
+        let buf: Vec<u8> = px.iter().map(|&p| index(p)).collect();
+        let mut fr = gif::Frame::from_indexed_pixels(*fw as u16, *fh as u16, buf, None);
+        fr.delay = if i + 1 == frames.len() {
+            LAST_DELAY
+        } else {
+            DELAY
+        };
+        enc.write_frame(&fr)?;
+    }
+    Ok(())
+}
+
+/// Smaller by a whole factor: each pixel the mean of `k` x `k`.
+fn shrink((w, h, px): Rgb, k: usize) -> Rgb {
+    if k <= 1 {
+        return (w, h, px);
+    }
+    let (nw, nh) = (w / k, h / k);
+    let mut out = vec![[0u8; 3]; nw * nh];
+    for y in 0..nh {
+        for x in 0..nw {
+            let mut s = [0u32; 3];
+            for dy in 0..k {
+                for dx in 0..k {
+                    let p = px[(y * k + dy) * w + x * k + dx];
+                    (0..3).for_each(|i| s[i] += p[i] as u32);
+                }
+            }
+            let n = (k * k) as u32;
+            out[y * nw + x] = [(s[0] / n) as u8, (s[1] / n) as u8, (s[2] / n) as u8];
+        }
+    }
+    (nw, nh, out)
+}
+
+/// File name part of a group name: letters, digits, '-' and '_'.
+fn file_part(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
+    if !r.clips.iter().any(|c| c.is_some()) {
+        return Ok(());
+    }
+    let td = dir.join("timelapse");
+    std::fs::create_dir_all(&td)?;
+    let hpf = cfg.data.hours_per_frame;
+    let nf = r.frames.len();
+    let hour = |f: usize| crate::plot::label(f as f64 * hpf);
+    let digits = r
+        .tracks
+        .iter()
+        .map(|t| t.number)
+        .max()
+        .unwrap_or(1)
+        .to_string()
+        .len();
+    // Seedlings, left out automatically ones only when in a group
+    let wanted: Vec<usize> = (0..r.tracks.len())
+        .filter(|&k| r.clips[k].is_some())
+        .filter(|&k| {
+            !matches!(r.uses[k], super::Use::Dropped(_))
+                || cfg.groups.of(r.tracks[k].number).is_some()
+        })
+        .collect();
+    wanted.par_iter().try_for_each(|&k| -> Result<()> {
+        let c = r.clips[k].as_ref().unwrap();
+        let n = r.tracks[k].number;
+        let frames = (0..nf)
+            .map(|f| seedling_frame(r, k, c, f, &format!("{n}  hour {}", hour(f))))
+            .collect::<Result<Vec<_>>>()?;
+        save_gif(&td.join(format!("seedling_{n:0digits$}.gif")), &frames)
+    })?;
+    // Groups: the seedlings side by side, up to PER_ROW a row
+    for (name, members) in &cfg.groups.0 {
+        let ks: Vec<usize> = members
+            .iter()
+            .filter_map(|&n| r.tracks.iter().position(|t| t.number == n))
+            .filter(|&k| r.clips[k].is_some())
+            .collect();
+        if ks.is_empty() {
+            continue;
+        }
+        let gap = 4;
+        let head = 28;
+        let cw = ks
+            .iter()
+            .map(|&k| r.clips[k].as_ref().unwrap().w)
+            .max()
+            .unwrap();
+        let ch = ks
+            .iter()
+            .map(|&k| r.clips[k].as_ref().unwrap().h)
+            .max()
+            .unwrap();
+        let cols = ks.len().min(PER_ROW);
+        let rows = ks.len().div_ceil(PER_ROW);
+        let (w, h) = (
+            cols * cw + (cols - 1) * gap,
+            head + rows * ch + (rows - 1) * gap,
+        );
+        let k_shrink = h.div_ceil(GROUP_HEIGHT);
+        let frames = (0..nf)
+            .into_par_iter()
+            .map(|f| -> Result<Rgb> {
+                let mut px = vec![[0u8; 3]; w * h];
+                for (i, &k) in ks.iter().enumerate() {
+                    let c = r.clips[k].as_ref().unwrap();
+                    let (tw, th, tp) = seedling_frame(r, k, c, f, &r.tracks[k].number.to_string())?;
+                    let x0 = (i % PER_ROW) * (cw + gap) + (cw - tw) / 2;
+                    let y0 = head + (i / PER_ROW) * (ch + gap) + (ch - th) / 2;
+                    for y in 0..th {
+                        px[(y0 + y) * w + x0..(y0 + y) * w + x0 + tw]
+                            .copy_from_slice(&tp[y * tw..(y + 1) * tw]);
+                    }
+                }
+                let mut pic = Picture::new(w, head)?;
+                pic.label(&format!("{name}   hour {}", hour(f)), 6.0, 4.0, 20.0, WHITE);
+                px[..w * head].copy_from_slice(pic.pixels());
+                Ok(shrink((w, h, px), k_shrink))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        save_gif(&td.join(format!("group_{}.gif", file_part(name))), &frames)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_and_index() {
+        assert!(palette().len() <= 3 * 256);
+        assert_eq!(index([0, 0, 0]), 0);
+        assert_eq!(index([255, 255, 255]), (GREYS - 1) as u8);
+        assert_eq!(index([230, 50, 45]), GREYS as u8, "red");
+        assert_eq!(index([10, 210, 250]), (GREYS + 4) as u8, "cyan");
+        let (w, h, px) = shrink(
+            (
+                4,
+                2,
+                vec![
+                    [100, 0, 0],
+                    [200, 0, 0],
+                    [0; 3],
+                    [0; 3],
+                    [100, 0, 0],
+                    [200, 0, 0],
+                    [0; 3],
+                    [0; 3],
+                ],
+            ),
+            2,
+        );
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(px[0], [150, 0, 0]);
+        assert_eq!(file_part("Col 0/a"), "Col_0_a");
+    }
+}

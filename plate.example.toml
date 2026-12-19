@@ -87,3 +87,4 @@ apex_fraction = 1.0  # fitted velocity at the apex at most this x vmax [1: no li
 regr_range = [0.0, 0.6]          # colour range of the REGR map [% / h]
 tip_angle_range = [0.0, 0.0]     # y range of the tip angle charts [deg; [0, 0]: from the values]
 curvature_range = [-60.0, 60.0]  # colour range of the curvature map [deg / mm]
+timelapse = true                 # timelapse/: an animated GIF per seedling and per group
