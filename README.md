@@ -158,8 +158,10 @@ Corrections go into `cut_corrections.json` in the output folder [set by
   - Between two corrections every photo gets a point, mixed from the
     point followed forwards from the earlier correction and the one
     followed back from the later one, by how near the photo is to each
-    [a quarter of the way: 3/4 of the earlier one]. So the cut moves
-    smoothly from one correction to the other.
+    [a quarter of the way: 3/4 of the earlier one]. Mixed along the stem,
+    not straight across the photo: where the stem bends between the two
+    [e.g. the hook opening], the point moves along the bend. So the cut
+    moves smoothly from one correction to the other.
   - `cuts.json` marks these points `carried`, with the [nearer] photo they
     come `from`. Where one is wrong, correct it in that photo: that
     correction is then used instead.

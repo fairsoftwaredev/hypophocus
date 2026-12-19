@@ -96,7 +96,10 @@ Open for the re-tracing:
   neighbouring photos, photo by photo, until the automatic cut comes
   within 1 mm again (`carry_corrections`, first try); between two
   corrections every photo gets a mix of the points followed from both,
-  so the cut moves smoothly instead of jumping halfway. On Sarah's series a
+  so the cut moves smoothly instead of jumping halfway. Mixed along the
+  stem [the line re-traced to the outer point]: a straight mix across the
+  photo fell next to a bending hook and snapped back to the stem tip
+  (seedling 30, corrections at hours 2, 7 and 23). On Sarah's series a
   carried point can end about 1 mm past the cotyledons where a faint dark
   streak in the agar looks like a stem (seedlings 28 and 30, hours 4 to 6);
   a correction in that photo fixes it.

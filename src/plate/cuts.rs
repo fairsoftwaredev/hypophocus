@@ -450,6 +450,37 @@ pub struct Carried {
     /// The frame of the correction it comes from [between two corrections:
     /// the nearer one, the earlier when both are as near]
     pub from: usize,
+    /// When `at` lies on a midline re-traced by `off_line`: that line's
+    /// new end [its first point for the top, its last for the bottom]
+    pub via: Option<[f64; 2]>,
+}
+
+/// Where `off_line` put a point: the point, and the re-traced midline it
+/// lies on [row, col, apex first], or None when the midline is unchanged.
+pub type Placed = ([f64; 2], Option<Vec<[f64; 2]>>);
+
+/// The point `w` [0 to 1] of the way from `a` to `b` along `line`
+/// [both put onto the line first].
+fn along(line: &[[f64; 2]], a: [f64; 2], b: [f64; 2], w: f64) -> Option<[f64; 2]> {
+    let (ia, _) = nearest(line, a, 0)?;
+    let (ib, _) = nearest(line, b, 0)?;
+    let mut s = vec![0.0; line.len()];
+    for i in 1..line.len() {
+        s[i] = s[i - 1] + (line[i][0] - line[i - 1][0]).hypot(line[i][1] - line[i - 1][1]);
+    }
+    let t = s[ia] + w * (s[ib] - s[ia]);
+    let k = (0..line.len().saturating_sub(1))
+        .find(|&k| s[k + 1] >= t)
+        .unwrap_or(line.len() - 1);
+    if k + 1 >= line.len() {
+        return Some(line[k]);
+    }
+    let len = s[k + 1] - s[k];
+    let u = if len > 0.0 { (t - s[k]) / len } else { 0.0 };
+    Some([
+        line[k][0] + u * (line[k + 1][0] - line[k][0]),
+        line[k][1] + u * (line[k + 1][1] - line[k][1]),
+    ])
 }
 
 /// Carry corrections over to the neighbouring photos of their seedling.
@@ -469,8 +500,11 @@ pub struct Carried {
 /// - Between two corrections every photo gets a point: the one followed
 ///   forwards from the earlier correction and the one followed back from
 ///   the later one, mixed by how near the photo is to each [at a quarter
-///   of the way, 3/4 of the earlier one], then put onto that photo's stem
-///   the same way. Where only one of them could be followed, that one.
+///   of the way, 3/4 of the earlier one]. Mixed along the stem, not
+///   straight across the photo: on the midline re-traced to the one of
+///   them farther off the detected line [the stem may bend between them,
+///   e.g. where the hook opens]. Where only one of them could be
+///   followed, that one.
 ///
 /// `paths[number - 1][f]` is the midline of seedling `number` in frame
 /// `f` [row, col, apex first], before cutting.
@@ -478,16 +512,16 @@ pub fn carry(
     paths: &[Vec<Option<&[[f64; 2]]>>],
     corrections: &[(usize, usize, End, [f64; 2])],
     auto: &dyn Fn(usize, usize, End) -> Option<[f64; 2]>,
-    off_line: &dyn Fn(usize, usize, End, [f64; 2]) -> Option<[f64; 2]>,
+    off_line: &dyn Fn(usize, usize, End, [f64; 2]) -> Option<Placed>,
     ppm: f64,
 ) -> std::collections::HashMap<(usize, usize, End), Carried> {
     use std::collections::{BTreeMap, HashMap};
     let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
     // Where a point near q goes in frame f, or None
-    let place = |number: usize, f: usize, end: End, q: [f64; 2]| -> Option<[f64; 2]> {
+    let place = |number: usize, f: usize, end: End, q: [f64; 2]| -> Option<Placed> {
         let path = paths.get(number.wrapping_sub(1))?.get(f)?.as_ref()?;
         match nearest(path, q, 0)? {
-            (i, d) if d <= ppm => Some(path[i]),
+            (i, d) if d <= ppm => Some((path[i], None)),
             (_, d) if d <= RETRACE_MM * ppm => off_line(number, f, end, q),
             _ => None,
         }
@@ -495,7 +529,7 @@ pub fn carry(
     // The points followed from frame f0 [point p] towards `to` [exclusive],
     // stopping where the automatic cut agrees when `until_auto`
     let follow = |number: usize, end: End, f0: usize, p: [f64; 2], to: isize, until_auto: bool| {
-        let mut out: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        let mut out: BTreeMap<usize, Placed> = BTreeMap::new();
         let step: isize = if to > f0 as isize { 1 } else { -1 };
         let mut q = p;
         let mut f = f0 as isize + step;
@@ -504,14 +538,22 @@ pub fn carry(
             let Some(at) = place(number, fu, end, q) else {
                 break;
             };
-            if until_auto && auto(number, fu, end).is_some_and(|a| dist(a, at) <= ppm) {
+            if until_auto && auto(number, fu, end).is_some_and(|a| dist(a, at.0) <= ppm) {
                 break;
             }
+            q = at.0;
             out.insert(fu, at);
-            q = at;
             f += step;
         }
         out
+    };
+    let carried = |at: [f64; 2], from: usize, line: &Option<Vec<[f64; 2]>>, end: End| Carried {
+        at,
+        from,
+        via: line.as_deref().and_then(|l| match end {
+            End::Top => l.first().copied(),
+            End::Bottom => l.last().copied(),
+        }),
     };
     // The corrections of each seedling's end, in frame order
     let mut groups: BTreeMap<(usize, End), BTreeMap<usize, [f64; 2]>> = BTreeMap::new();
@@ -527,12 +569,12 @@ pub fn carry(
         let own: Vec<(usize, [f64; 2])> = own.iter().map(|(&f, &p)| (f, p)).collect();
         // Before the first, after the last
         let (f_first, p_first) = own[0];
-        for (f, at) in follow(number, end, f_first, p_first, -1, true) {
-            out.insert((number, f, end), Carried { at, from: f_first });
+        for (f, (at, line)) in follow(number, end, f_first, p_first, -1, true) {
+            out.insert((number, f, end), carried(at, f_first, &line, end));
         }
         let (f_last, p_last) = own[own.len() - 1];
-        for (f, at) in follow(number, end, f_last, p_last, nf, true) {
-            out.insert((number, f, end), Carried { at, from: f_last });
+        for (f, (at, line)) in follow(number, end, f_last, p_last, nf, true) {
+            out.insert((number, f, end), carried(at, f_last, &line, end));
         }
         // Between two
         for pair in own.windows(2) {
@@ -545,17 +587,31 @@ pub fn carry(
             for f in f1 + 1..f2 {
                 let w = (f - f1) as f64 / (f2 - f1) as f64;
                 let from = if w <= 0.5 { f1 } else { f2 };
-                let at = match (fwd.get(&f), back.get(&f)) {
-                    (Some(&a), Some(&b)) => {
-                        let mix = [a[0] + w * (b[0] - a[0]), a[1] + w * (b[1] - a[1])];
+                let (at, line) = match (fwd.get(&f), back.get(&f)) {
+                    (Some(a), Some(b)) => {
+                        // Mixed along the line re-traced to the one
+                        // farther off the detected line
+                        let Some(Some(orig)) = frames.get(f) else {
+                            continue;
+                        };
+                        let off = |p: &Placed| nearest(orig, p.0, 0).map_or(0.0, |n| n.1);
+                        let line = match (&a.1, &b.1) {
+                            (Some(_), Some(_)) if off(a) >= off(b) => a.1.clone(),
+                            (Some(_), Some(_)) => b.1.clone(),
+                            (Some(_), None) => a.1.clone(),
+                            (None, _) => b.1.clone(),
+                        };
                         let nearer = if w <= 0.5 { a } else { b };
-                        place(number, f, end, mix).unwrap_or(nearer)
+                        match along(line.as_deref().unwrap_or(orig), a.0, b.0, w) {
+                            Some(p) => (p, line),
+                            None => nearer.clone(),
+                        }
                     }
-                    (Some(&a), None) => a,
-                    (None, Some(&b)) => b,
+                    (Some(a), None) => a.clone(),
+                    (None, Some(b)) => b.clone(),
                     (None, None) => continue,
                 };
-                out.insert((number, f, end), Carried { at, from });
+                out.insert((number, f, end), carried(at, from, &line, end));
             }
         }
     }
@@ -581,7 +637,7 @@ mod tests {
                 [60.0, 50.0 + f as f64]
             })
         };
-        let yes = |_: usize, _: usize, _: End, q: [f64; 2]| Some(q);
+        let yes = |_: usize, _: usize, _: End, q: [f64; 2]| Some((q, None));
         let c = carry(&paths, &[(1, 3, End::Top, [20.0, 53.0])], &auto, &yes, 10.0);
         let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
         got.sort();
@@ -600,7 +656,7 @@ mod tests {
         let line: Vec<[f64; 2]> = (0..100).map(|r| [r as f64, 50.0]).collect();
         let paths = vec![vec![Some(line.as_slice()); 8]];
         let never = |_: usize, _: usize, _: End| None;
-        let until_5 = |_: usize, f: usize, _: End, q: [f64; 2]| (f < 5).then_some(q);
+        let until_5 = |_: usize, f: usize, _: End, q: [f64; 2]| (f < 5).then_some((q, None));
         let c = carry(
             &paths,
             &[(1, 2, End::Top, [10.0, 53.0])],
@@ -626,7 +682,7 @@ mod tests {
                 (1, 6, End::Bottom, [90.0, 50.0]),
             ],
             &never,
-            &|_, _, _, q| Some(q),
+            &|_, _, _, q| Some((q, None)),
             10.0,
         );
         // Between: a quarter, half and 3/4 of the way from 80 to 90
@@ -649,7 +705,7 @@ mod tests {
                 (1, 6, End::Bottom, [90.0, 50.0]),
             ],
             &agree,
-            &|_, _, _, q| Some(q),
+            &|_, _, _, q| Some((q, None)),
             10.0,
         );
         let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
@@ -666,7 +722,7 @@ mod tests {
                 (1, 6, End::Bottom, [90.0, 50.0]),
             ],
             &never,
-            &|_, _, _, q| Some(q),
+            &|_, _, _, q| Some((q, None)),
             10.0,
         );
         assert_eq!(
@@ -684,12 +740,57 @@ mod tests {
             &gap,
             &[(1, 2, End::Bottom, [80.0, 50.0])],
             &never,
-            &|_, _, _, q| Some(q),
+            &|_, _, _, q| Some((q, None)),
             10.0,
         );
         let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
         got.sort();
         assert_eq!(got, vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn carry_interpolates_along_a_bent_stem() {
+        // Detected: a straight stem, rows 50 to 100 at column 50 [apex
+        // first]. The hook bends up to row 20 and left to column 20, which
+        // only a re-traced line follows
+        let line: Vec<[f64; 2]> = (50..=100).map(|r| [r as f64, 50.0]).collect();
+        let mut hooked: Vec<[f64; 2]> = (20..50).map(|c| [20.0, c as f64]).collect();
+        hooked.extend((20..50).map(|r| [r as f64, 50.0]));
+        hooked.extend_from_slice(&line);
+        let paths = vec![vec![Some(line.as_slice()); 5]];
+        let never = |_: usize, _: usize, _: End| None;
+        let off_line = |_: usize, _: usize, _: End, q: [f64; 2]| {
+            let (i, _) = nearest(&hooked, q, 0)?;
+            Some((hooked[i], Some(hooked.clone())))
+        };
+        let c = carry(
+            &paths,
+            &[
+                (1, 0, End::Top, [50.0, 50.0]),
+                (1, 4, End::Top, [20.0, 20.0]),
+            ],
+            &never,
+            &off_line,
+            10.0,
+        );
+        // Half way along the stem: the corner, not straight across [35, 35]
+        let mid = c[&(1, 2, End::Top)];
+        assert!(
+            (mid.at[0] - 20.0).abs() < 1.0 && (mid.at[1] - 50.0).abs() < 1.0,
+            "{mid:?}"
+        );
+        assert_eq!(mid.via, Some([20.0, 20.0]), "on the re-traced line");
+        // A quarter: on the way up; 3/4: on the way left
+        let q1 = c[&(1, 1, End::Top)].at;
+        assert!(
+            (q1[0] - 35.0).abs() < 1.0 && (q1[1] - 50.0).abs() < 1e-9,
+            "{q1:?}"
+        );
+        let q3 = c[&(1, 3, End::Top)].at;
+        assert!(
+            (q3[0] - 20.0).abs() < 1e-9 && (q3[1] - 35.0).abs() < 1.0,
+            "{q3:?}"
+        );
     }
 
     use super::*;

@@ -639,7 +639,12 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         Ok(())
     };
     // Carried over to the neighbouring photos, until the automatic cut
-    // comes within 1 mm again
+    // comes within 1 mm again. The midlines re-traced for them, by
+    // seedling, frame, end and the line's new end
+    let key = |p: [f64; 2]| ((p[0] * 16.0).round() as i64, (p[1] * 16.0).round() as i64);
+    let retraced_for_carry: std::cell::RefCell<
+        std::collections::HashMap<(usize, usize, cuts::End, (i64, i64)), detect::Detection>,
+    > = Default::default();
     let carried = if p.carry_corrections && !own.is_empty() {
         let mut probe = tracks.clone();
         let none = |_: usize, _: usize, _: cuts::End| None;
@@ -674,7 +679,26 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         let off_line = |n: usize, f: usize, end: cuts::End, q: [f64; 2]| {
             let mut d = tracks[n - 1].frames[f].clone()?;
             destripe(f).ok()?;
-            cuts::retrace_supported(&destriped.borrow()[&f], &mut d, q, end, cuts::MIN_SUPPORT)
+            let at = cuts::retrace_supported(
+                &destriped.borrow()[&f],
+                &mut d,
+                q,
+                end,
+                cuts::MIN_SUPPORT,
+            )?;
+            let new_end = match end {
+                cuts::End::Top => d.path.first(),
+                cuts::End::Bottom => d.path.last(),
+            }
+            .copied()?;
+            if tracks[n - 1].frames[f].as_ref().map(|o| &o.path) == Some(&d.path) {
+                return Some((at, None));
+            }
+            let line = d.path.clone();
+            retraced_for_carry
+                .borrow_mut()
+                .insert((n, f, end, key(new_end)), d);
+            Some((at, Some(line)))
         };
         cuts::carry(&paths, &own, &auto, &off_line, p.pix_per_mm)
     } else {
@@ -687,14 +711,25 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         ));
     }
     // Corrections off the detected line [1 to 5 mm]: re-trace the line to
-    // them first, so the cut lands on them
+    // them first, so the cut lands on them. Carried points take the line
+    // re-traced for them while carrying
     let mut retraced = Vec::new();
-    let points: Vec<(usize, usize, cuts::End, [f64; 2])> = own
-        .iter()
-        .copied()
-        .chain(carried.iter().map(|(&(n, f, e), c)| (n, f, e, c.at)))
-        .collect();
-    for &(number, f, end, pt) in &points {
+    let mut retraced_for_carry = retraced_for_carry.into_inner();
+    for (&(number, f, end), c) in &carried {
+        let Some(via) = c.via else { continue };
+        let Some(new) = retraced_for_carry.remove(&(number, f, end, key(via))) else {
+            continue;
+        };
+        if let Some(Some(d)) = tracks
+            .get_mut(number.wrapping_sub(1))
+            .map(|t| t.frames[f].as_mut())
+        {
+            *d = new;
+            retraced.push((number, f, end));
+        }
+    }
+    drop(retraced_for_carry);
+    for &(number, f, end, pt) in &own {
         let Some(Some(d)) = tracks
             .get_mut(number.wrapping_sub(1))
             .map(|t| t.frames[f].as_mut())
