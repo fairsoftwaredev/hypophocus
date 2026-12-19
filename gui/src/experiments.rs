@@ -119,7 +119,7 @@ pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
         .with_context(|| format!("could not write {}", toml.display()))
 }
 
-/// `select`, `exclude` and `[groups]` of plate.toml.
+/// `select`, `exclude`, `[groups]` and `[group_colours]` of plate.toml.
 pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
     let doc = read(toml)?;
     let nums = |a: Option<&toml_edit::Array>| -> Vec<usize> {
@@ -146,14 +146,28 @@ pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
                 .collect()
         })
         .unwrap_or_default();
+    let colours = doc
+        .get("group_colours")
+        .and_then(Item::as_table_like)
+        .map(|t| {
+            t.iter()
+                .filter_map(|(name, v)| {
+                    let c = hypoquantyl::plot::parse_hex(v.as_str()?)?;
+                    Some((name.to_string(), c))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(crate::seedlings::Picked {
         include: nums(arr("select")),
         exclude: nums(arr("exclude")),
         groups,
+        colours,
     })
 }
 
-/// Write `select`, `exclude` and `[groups]` into plate.toml, keeping
+/// Write `select`, `exclude`, `[groups]` and `[group_colours]` into
+/// plate.toml, keeping
 /// everything else in it [comments included].
 pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
     let mut doc = read(toml)?;
@@ -178,6 +192,30 @@ pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
     }
     if let (Some(decor), Some((mut k, _))) = (first, t.iter_mut().next()) {
         *k.leaf_decor_mut() = decor;
+    }
+    // Colours of the groups there are, in their order
+    let colours: Vec<(&String, [u8; 3])> = p
+        .groups
+        .iter()
+        .filter_map(|(name, _)| Some((name, *p.colours.get(name)?)))
+        .collect();
+    if colours.is_empty() {
+        // Kept empty, with its comments, if it is there
+        if let Some(t) = doc.get_mut("group_colours").and_then(Item::as_table_mut) {
+            t.clear();
+        }
+    } else {
+        if !doc.get("group_colours").is_some_and(Item::is_table) {
+            let mut t = toml_edit::Table::new();
+            t.decor_mut()
+                .set_prefix("\n# colours of the groups in the graphs, the timelapse and the app\n");
+            doc["group_colours"] = Item::Table(t);
+        }
+        let t = doc["group_colours"].as_table_mut().unwrap();
+        t.clear();
+        for (name, c) in colours {
+            t.insert(name, toml_edit::value(hypoquantyl::plot::hex(c)));
+        }
     }
     std::fs::write(toml, doc.to_string())
         .with_context(|| format!("could not write {}", toml.display()))
@@ -259,16 +297,26 @@ mod tests {
             include: vec![],
             exclude: vec![9, 2],
             groups: vec![("Col-0".into(), vec![3, 4]), ("phot 1".into(), vec![15])],
+            colours: [("phot 1".to_string(), [204, 121, 167])].into(),
         };
         write_picked(&toml, &p).unwrap();
         assert_eq!(read_picked(&toml).unwrap(), p);
+        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        assert_eq!(cfg.group_colour("phot 1"), [204, 121, 167]);
+        assert_eq!(
+            cfg.group_colour("Col-0"),
+            hypoquantyl::plot::SERIES_COLOURS[0]
+        );
         // Again, fewer groups: the others go
         let q = Picked {
             groups: vec![("phot 1".into(), vec![15, 16])],
+            colours: Default::default(),
             ..p.clone()
         };
         write_picked(&toml, &q).unwrap();
         assert_eq!(read_picked(&toml).unwrap(), q);
+        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        assert!(cfg.group_colours.is_empty(), "no colours: none left");
         let text = std::fs::read_to_string(&toml).unwrap();
         assert!(
             text.contains("seedling numbers to analyse"),

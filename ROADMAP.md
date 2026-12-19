@@ -29,6 +29,10 @@ builds it with `hq`]:
   left out, or a number with no seedling is not saved and the run waits
   until it is fixed [changed from the draft: a second group was a warning
   first]. Seedlings are coloured by group in the photo right away.
+- Group colours picked in the sidebar [seven colour-blind-safe ones or
+  any other], saved in `plate.toml` [`[group_colours]`] and used in the
+  photo, `group_<name>.png`, `groups_overlay.png` and the timelapse.
+  Tab goes through the sidebar from top to bottom.
 
 **Later:** a ready-made Mac app to download, so nobody
 has to install Rust or type commands.

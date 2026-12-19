@@ -324,6 +324,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         xlabel: "distance from the apex (mm)".into(),
                         fit: None,
                         series: Vec::new(),
+                        colour: None,
                     },
                     LinePanel {
                         title: format!("REGR (% / h)\n{n} seedlings"),
@@ -336,6 +337,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         xlabel: "distance from the apex (mm)".into(),
                         fit: None,
                         series: Vec::new(),
+                        colour: None,
                     },
                 ],
                 None,
@@ -458,6 +460,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         xlabel: String::new(),
                         fit: None,
                         series: Vec::new(),
+                        colour: None,
                     },
                     LinePanel {
                         title: "Change since the first frame (deg)".into(),
@@ -470,6 +473,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         xlabel: String::new(),
                         fit: None,
                         series: Vec::new(),
+                        colour: None,
                     },
                 ],
                 None,
@@ -861,6 +865,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 xlabel: "distance from the apex (mm)".into(),
                 fit: Some(gf),
                 series: Vec::new(),
+                colour: None,
             });
         }
         if let (Some(a), Some(bf)) = (ang(i), bfit.as_deref()) {
@@ -876,6 +881,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 xlabel: String::new(),
                 fit: Some(bf),
                 series: Vec::new(),
+                colour: None,
             });
         }
         if !panels.is_empty() {
@@ -992,6 +998,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 xlabel: "distance from the apex (mm)".into(),
                 fit: g.growth.is_some().then_some(&vfit[..]),
                 series: Vec::new(),
+                colour: Some(cfg.group_colour(&g.name)),
             });
         }
         if !mr.is_empty() {
@@ -1006,6 +1013,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 xlabel: "distance from the apex (mm)".into(),
                 fit: g.growth.is_some().then_some(&rfit[..]),
                 series: Vec::new(),
+                colour: Some(cfg.group_colour(&g.name)),
             });
         }
         if !ma.is_empty() {
@@ -1020,6 +1028,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 xlabel: String::new(),
                 fit: g.bending.is_some().then_some(&afit[..]),
                 series: Vec::new(),
+                colour: Some(cfg.group_colour(&g.name)),
             });
         }
         if !panels.is_empty() {
@@ -1037,6 +1046,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 name: format!("{name} (n = {})", c[k].2),
                 mean: &c[k].0,
                 sem: &c[k].1,
+                colour: cfg.group_colour(name),
             })
             .collect()
     };
@@ -1087,6 +1097,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
             xlabel: xlabel.into(),
             fit: None,
             series: sr,
+            colour: None,
         });
     }
     if !panels.is_empty() {

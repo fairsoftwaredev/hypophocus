@@ -84,6 +84,13 @@ the path in Terminal].
      it is fixed. So does a number with no seedling.
    - In the photo each group has the colour of its curves in the graphs;
      red: analysed, in no group; grey: left out.
+   - The coloured square before a group's name picks its colour: one of
+     seven colours that colour-blind readers can tell apart, or any other
+     [a square of shades, a strip of hues, or a code like `#0072B2`]. It
+     is saved in `plate.toml` [`[group_colours]`] when the menu closes,
+     and used in the photo, the graphs and the timelapse alike.
+   - Tab goes through the sidebar from top to bottom, *Re-run analysis*
+     and *Show results* last.
 
 ## Running from the command line
 
@@ -124,6 +131,9 @@ ruler in the photos [the test series has none; 30 is an estimate].
      [groups]
      Col-0 = [3, 4, 5, 7]
      phot1 = [15, 45, 46]
+
+     [group_colours]           # optional; else blue, orange, green, ...
+     phot1 = "#CC79A7"
      ```
 
    Seedlings picked with `select` or in a group are analysed even when
@@ -309,7 +319,7 @@ and dot as decimal separator.
 | `groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits |
 | `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv` | per group: mean, sem, n and fit |
 | `group_<name>.png` | per group: velocity, REGR and tip angle with the fits |
-| `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, a colour per group |
+| `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, each group in its colour [`[group_colours]`] |
 | `results.json` | the settings and every number above |
 | `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |

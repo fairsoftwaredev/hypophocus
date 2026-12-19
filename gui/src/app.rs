@@ -18,6 +18,8 @@ pub struct App {
     pub exp: Option<Experiment>,
     /// Asks before deleting all corrections
     confirm_clear_all: bool,
+    /// Height of the analysis at the bottom of the sidebar [last frame]
+    analysis_height: f32,
 }
 
 /// Messages from the analysis thread.
@@ -43,6 +45,10 @@ pub struct Experiment {
     pub picked: Picked,
     /// ... and as typed in the sidebar
     pub fields: Fields,
+    /// A group's colour changed, to be saved once its menu is closed
+    pub colour_changed: bool,
+    /// Group row whose name field gets the keyboard [after Add group]
+    pub focus_group: Option<usize>,
     pub frame: usize,
     /// Index into cuts.seedlings
     pub seedling: Option<usize>,
@@ -67,6 +73,7 @@ impl App {
             new_error: None,
             exp: None,
             confirm_clear_all: false,
+            analysis_height: 150.0,
         }
     }
 
@@ -90,6 +97,8 @@ impl App {
             unanalysed: false,
             picked: Picked::default(),
             fields: Fields::default(),
+            colour_changed: false,
+            focus_group: None,
             frame: 0,
             seedling: None,
             view: None,
@@ -396,13 +405,37 @@ impl App {
 
 impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // The analysis stays pinned at the bottom of the sidebar
+        // The analysis stays pinned at the bottom of the sidebar, below
+        // the rest, which scrolls. Drawn after the rest, so that Tab goes
+        // through the sidebar from top to bottom [its height is the one
+        // of the last frame]
+        let full = ui.available_rect_before_wrap();
+        let low = if self.exp.is_some() {
+            self.analysis_height.min(full.height() * 0.7)
+        } else {
+            0.0
+        };
+        let split = full.max.y - low;
+        let top = egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, split));
+        let bottom = egui::Rect::from_min_max(egui::pos2(full.min.x, split), full.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
+            self.sidebar_top(ui)
+        });
         if let Some(e) = &mut self.exp {
-            egui::Panel::bottom("analysis")
-                .resizable(false)
-                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 8)))
-                .show(ui, |ui| analysis_panel(ui, ctx, e));
+            let r = ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| {
+                ui.separator();
+                ui.add_space(4.0);
+                analysis_panel(ui, ctx, e);
+            });
+            let h = r.response.rect.height();
+            if (h - self.analysis_height).abs() > 0.5 {
+                self.analysis_height = h;
+                ctx.request_repaint();
+            }
         }
+    }
+
+    fn sidebar_top(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(6.0);
             ui.heading("Experiments");
@@ -714,10 +747,83 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     }
 }
 
-/// Colour of group `i` in the photo, as in the graphs.
-pub fn group_colour(i: usize) -> egui::Color32 {
-    let c = hypoquantyl::plot::SERIES_COLOURS[i % hypoquantyl::plot::SERIES_COLOURS.len()];
+/// Colour of group `i` [of the saved groups] in the photo, as in the
+/// graphs; while a colour is being picked, the one picked.
+pub fn group_colour(e: &Experiment, i: usize) -> egui::Color32 {
+    let row = e
+        .picked
+        .groups
+        .get(i)
+        .and_then(|(name, _)| e.fields.groups.iter().position(|g| g.name.trim() == name));
+    rgb(row.map_or_else(|| e.picked.colour(i), |r| e.fields.colour(r)))
+}
+
+fn rgb(c: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// Size of the colour button of a group.
+const COLOUR_BUTTON: egui::Vec2 = egui::vec2(18.0, 18.0);
+
+/// The colour of group row `i`: a button opening a menu with the offered
+/// colours and a picker for any other. Whether the colour changed, and
+/// whether the menu is open.
+fn colour_button(ui: &mut egui::Ui, e: &mut Experiment, i: usize, enabled: bool) -> (bool, bool) {
+    let c = e.fields.colour(i);
+    let name = e.fields.groups[i].name.trim().to_string();
+    let what = if name.is_empty() {
+        format!("Colour of group {}", i + 1)
+    } else {
+        format!("Colour of group {name}")
+    };
+    let r = ui
+        .add_enabled(
+            enabled,
+            egui::Button::new("")
+                .fill(rgb(c))
+                .stroke(egui::Stroke::new(1.0, egui::Color32::from_gray(200)))
+                .min_size(COLOUR_BUTTON),
+        )
+        .on_hover_text(format!("{what}: click to change it"));
+    let label = what.clone();
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+    let mut changed = false;
+    let popup = egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let open = popup.is_open();
+    popup.show(|ui| {
+        ui.label(what);
+        ui.horizontal(|ui| {
+            for (pc, pname) in seedlings::PALETTE {
+                let on = pc == c;
+                let b = ui
+                    .add(
+                        egui::Button::new("")
+                            .fill(rgb(pc))
+                            .stroke(if on {
+                                egui::Stroke::new(2.0, ui.visuals().strong_text_color())
+                            } else {
+                                egui::Stroke::new(1.0, egui::Color32::from_gray(120))
+                            })
+                            .min_size(egui::vec2(22.0, 22.0)),
+                    )
+                    .on_hover_text(pname);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pname));
+                if b.clicked() {
+                    e.fields.groups[i].colour = Some(pc);
+                    changed = true;
+                    ui.close();
+                }
+            }
+        });
+        ui.add_space(4.0);
+        ui.label("Any other colour:");
+        let mut any = c;
+        if crate::picker::picker(ui, ui.make_persistent_id(("colour", i)), &mut any) {
+            e.fields.groups[i].colour = Some(any);
+            changed = true;
+        }
+    });
+    (changed, open)
 }
 
 /// Which seedlings to analyse, and the groups.
@@ -747,24 +853,42 @@ fn seedling_panel(ui: &mut egui::Ui, e: &mut Experiment) {
             ui.add_space(4.0);
             ui.label("Groups");
             let mut remove = None;
-            for (i, g) in e.fields.groups.iter_mut().enumerate() {
-                // Name and Remove, then the numbers below. Remove is laid
-                // out first [from the right], so the name gets what is left
+            let mut pick_open = false;
+            let n_groups = e.fields.groups.len();
+            for i in 0..n_groups {
+                // Colour, name and Remove, then the numbers below [they are
+                // the longer]: in the order Tab goes through them
                 ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r.shrink2(egui::vec2(0.0, 4.0)), 2.0, group_colour(i));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(enabled, egui::Button::new("Remove").small())
-                            .clicked()
-                        {
-                            remove = Some(i);
-                        }
-                        save |= field(ui, &mut g.name, "group name, e.g. Col-0", f32::INFINITY);
-                    });
+                    let (changed, open) = colour_button(ui, e, i, enabled);
+                    e.colour_changed |= changed;
+                    pick_open |= open;
+                    // Room for Remove after the name: as wide as it was last
+                    // time [at first more than enough: a guess too small
+                    // would push the sidebar wider]
+                    let id = egui::Id::NULL.with("remove button width");
+                    let rw: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(100.0);
+                    let w = (ui.available_width() - rw - ui.spacing().item_spacing.x).max(40.0);
+                    let g = &mut e.fields.groups[i];
+                    let r = ui.add_enabled(
+                        enabled,
+                        egui::TextEdit::singleline(&mut g.name)
+                            .hint_text("group name, e.g. Col-0")
+                            .desired_width(w),
+                    );
+                    if e.focus_group == Some(i) {
+                        r.request_focus();
+                        e.focus_group = None;
+                    }
+                    save |= r.lost_focus();
+                    let r = ui.add_enabled(enabled, egui::Button::new("Remove").small());
+                    ui.data_mut(|d| d.insert_temp(id, r.rect.width()));
+                    if r.clicked() {
+                        remove = Some(i);
+                    }
                 });
                 ui.horizontal(|ui| {
-                    ui.add_space(18.0);
+                    ui.add_space(COLOUR_BUTTON.x + ui.spacing().item_spacing.x);
+                    let g = &mut e.fields.groups[i];
                     save |= field(ui, &mut g.numbers, "seedlings, e.g. 3, 4, 5", f32::INFINITY);
                 });
                 ui.add_space(2.0);
@@ -777,7 +901,17 @@ fn seedling_panel(ui: &mut egui::Ui, e: &mut Experiment) {
                 .add_enabled(enabled, egui::Button::new("Add group"))
                 .clicked()
             {
-                e.fields.groups.push(Default::default());
+                e.fields.add_group();
+                e.focus_group = Some(e.fields.groups.len() - 1);
+            }
+            // A colour is saved once its menu is closed
+            if e.colour_changed {
+                if pick_open {
+                    ui.ctx().request_repaint();
+                } else {
+                    e.colour_changed = false;
+                    save = true;
+                }
             }
             for n in e.resolve_fields().1 {
                 let c = match n.level {

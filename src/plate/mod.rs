@@ -38,6 +38,10 @@ pub struct PlateConfig {
     pub bending: BendingParams,
     pub fit: PlateFit,
     pub groups: Groups,
+    /// Colours of the groups in the graphs, the timelapse and the app,
+    /// e.g. Col-0 = "#0072B2" [a group without one gets the next of
+    /// [`crate::plot::SERIES_COLOURS`] by its place in `groups`]
+    pub group_colours: std::collections::BTreeMap<String, String>,
     pub plot: PlatePlot,
 }
 
@@ -98,6 +102,20 @@ impl<'de> Deserialize<'de> for Groups {
             }
         }
         d.deserialize_map(V)
+    }
+}
+
+impl PlateConfig {
+    /// Colour of the group `name`: as set in `group_colours`, else by its
+    /// place among the groups.
+    pub fn group_colour(&self, name: &str) -> [u8; 3] {
+        self.group_colours
+            .get(name)
+            .and_then(|s| crate::plot::parse_hex(s))
+            .unwrap_or_else(|| {
+                let i = self.groups.0.iter().position(|(k, _)| k == name);
+                crate::plot::default_colour(i.unwrap_or(0))
+            })
     }
 }
 
@@ -310,6 +328,7 @@ impl PlateConfig {
         // Group names are the user's own
         let mut chk = user.clone();
         chk.remove("groups");
+        chk.remove("group_colours");
         unknown_keys(&chk, &known, "", &mut bad);
         if !bad.is_empty() {
             bail!(
@@ -349,6 +368,14 @@ impl PlateConfig {
                 if cfg.data.exclude.contains(&n) {
                     bail!("groups: seedling {n} of '{name}' is also in data.exclude");
                 }
+            }
+        }
+        for (name, c) in &cfg.group_colours {
+            if !cfg.groups.0.iter().any(|(k, _)| k == name) {
+                bail!("group_colours: there is no group '{name}' in [groups]");
+            }
+            if crate::plot::parse_hex(c).is_none() {
+                bail!("group_colours: '{c}' of '{name}' is no colour [write it like \"#0072B2\"]");
             }
         }
         Ok(cfg)
@@ -1211,6 +1238,27 @@ mod tests {
             toml::Table::try_from(PlateConfig::default()).unwrap()
         );
         assert!(PlateConfig::parse("[detection]\nridge_percent = 9\n").is_err());
+    }
+
+    #[test]
+    fn group_colours_set_or_by_place() {
+        let c = PlateConfig::parse(
+            "[groups]\nB = [3]\nA = [4]\nC = [5]\n[group_colours]\nA = \"#ff0000\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.group_colour("A"), [255, 0, 0]);
+        assert_eq!(c.group_colour("B"), crate::plot::SERIES_COLOURS[0]);
+        assert_eq!(
+            c.group_colour("C"),
+            crate::plot::SERIES_COLOURS[2],
+            "by place"
+        );
+        assert!(PlateConfig::parse("[groups]\nA = [4]\n[group_colours]\nA = \"red\"\n").is_err());
+        assert!(
+            PlateConfig::parse("[groups]\nA = [4]\n[group_colours]\nZ = \"#000000\"\n").is_err()
+        );
+        assert_eq!(crate::plot::hex([0, 114, 178]), "#0072B2");
+        assert_eq!(crate::plot::parse_hex("0072b2"), Some([0, 114, 178]));
     }
 
     #[test]

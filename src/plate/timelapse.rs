@@ -20,19 +20,21 @@ const PER_ROW: usize = 3;
 const GROUP_HEIGHT: usize = 1200;
 /// Grey levels in the palette; the rest are the drawing colours.
 const GREYS: usize = 128;
-const ACCENTS: [[u8; 3]; 6] = [RED, ORANGE, BROWN, YELLOW, CYAN, WHITE];
+const ACCENTS: [[u8; 3]; 5] = [RED, ORANGE, BROWN, YELLOW, CYAN];
 
 /// An RGB picture: width, height, pixels row by row.
 type Rgb = (usize, usize, Vec<[u8; 3]>);
 
 /// Seedling `k` in frame `f` on its clip: its midline and cut points
-/// with `midlines`, `title` on top [none: empty].
+/// with `midlines`, `title` on top [none: empty] after a square of its
+/// group's colour [`swatch`].
 fn seedling_frame(
     r: &PlateResult,
     k: usize,
     c: &Clip,
     f: usize,
     title: &str,
+    swatch: Option<[u8; 3]>,
     midlines: bool,
 ) -> Result<Rgb> {
     let mut pic = Picture::new(c.w, c.h)?;
@@ -65,15 +67,37 @@ fn seedling_frame(
         None => {}
     }
     if !title.is_empty() {
-        pic.label(title, 6.0, 4.0, 18.0, YELLOW);
+        let x = match swatch {
+            Some(sc) => {
+                square(&mut pic, 6, 7, 14, sc);
+                26.0
+            }
+            None => 6.0,
+        };
+        pic.label(title, x, 4.0, 18.0, YELLOW);
     }
     let (w, h) = pic.size();
     Ok((w, h, pic.pixels().to_vec()))
 }
 
+/// A square of colour `c` with a white rim [seen on black too].
+fn square(pic: &mut Picture, x: usize, y: usize, size: usize, c: [u8; 3]) {
+    pic.rect(x, y, size, size, WHITE);
+    pic.rect(x + 1, y + 1, size - 2, size - 2, c);
+}
+
+/// The drawing colours of a GIF: the usual ones, a group's colour
+/// [`extra`], white.
+fn accents(extra: Option<[u8; 3]>) -> Vec<[u8; 3]> {
+    let mut v = ACCENTS.to_vec();
+    v.extend(extra);
+    v.push(WHITE);
+    v
+}
+
 /// The palette index of a pixel: a grey level, or the nearest drawing
-/// colour where it is coloured.
-fn index(p: [u8; 3]) -> u8 {
+/// colour [`acc`, white aside] where it is coloured.
+fn index(p: [u8; 3], acc: &[[u8; 3]]) -> u8 {
     let (mx, mn) = (p.iter().max().unwrap(), p.iter().min().unwrap());
     if mx - mn < 40 {
         let v = (p[0] as u32 + p[1] as u32 + p[2] as u32) / 3;
@@ -84,35 +108,35 @@ fn index(p: [u8; 3]) -> u8 {
             .map(|i| (p[i] as i32 - c[i] as i32).pow(2))
             .sum::<i32>()
     };
-    let k = (0..ACCENTS.len() - 1)
-        .min_by_key(|&k| d(ACCENTS[k]))
-        .unwrap();
+    let k = (0..acc.len() - 1).min_by_key(|&k| d(acc[k])).unwrap();
     (GREYS + k) as u8
 }
 
-fn palette() -> Vec<u8> {
-    let mut pal = Vec::with_capacity(3 * (GREYS + ACCENTS.len()));
+fn palette(acc: &[[u8; 3]]) -> Vec<u8> {
+    let mut pal = Vec::with_capacity(3 * (GREYS + acc.len()));
     for i in 0..GREYS {
         let v = (i * 255 / (GREYS - 1)) as u8;
         pal.extend_from_slice(&[v, v, v]);
     }
-    for c in ACCENTS {
-        pal.extend_from_slice(&c);
+    for c in acc {
+        pal.extend_from_slice(c);
     }
     pal
 }
 
-fn save_gif(path: &Path, frames: &[Rgb]) -> Result<()> {
+/// Write the frames as a GIF, `extra`: a group's colour in them.
+fn save_gif(path: &Path, frames: &[Rgb], extra: Option<[u8; 3]>) -> Result<()> {
     let (w, h) = (frames[0].0, frames[0].1);
     let file = std::io::BufWriter::new(
         std::fs::File::create(path)
             .with_context(|| format!("could not write {}", path.display()))?,
     );
-    let pal = palette();
+    let acc = accents(extra);
+    let pal = palette(&acc);
     let mut enc = gif::Encoder::new(file, w as u16, h as u16, &pal)?;
     enc.set_repeat(gif::Repeat::Infinite)?;
     for (i, (fw, fh, px)) in frames.iter().enumerate() {
-        let buf: Vec<u8> = px.iter().map(|&p| index(p)).collect();
+        let buf: Vec<u8> = px.iter().map(|&p| index(p, &acc)).collect();
         let mut fr = gif::Frame::from_indexed_pixels(*fw as u16, *fh as u16, buf, None);
         fr.delay = if i + 1 == frames.len() {
             LAST_DELAY
@@ -189,6 +213,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
     wanted.par_iter().try_for_each(|&k| -> Result<()> {
         let c = r.clips[k].as_ref().unwrap();
         let n = r.tracks[k].number;
+        let swatch = cfg.groups.of(n).map(|g| cfg.group_colour(g));
         let frames = (0..nf)
             .map(|f| {
                 let title = if labels {
@@ -196,13 +221,18 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 } else {
                     String::new()
                 };
-                seedling_frame(r, k, c, f, &title, midlines)
+                seedling_frame(r, k, c, f, &title, swatch, midlines)
             })
             .collect::<Result<Vec<_>>>()?;
-        save_gif(&td.join(format!("seedling_{n:0digits$}.gif")), &frames)
+        save_gif(
+            &td.join(format!("seedling_{n:0digits$}.gif")),
+            &frames,
+            swatch,
+        )
     })?;
     // Groups: the seedlings side by side, up to PER_ROW a row
     for (name, members) in &cfg.groups.0 {
+        let gc = cfg.group_colour(name);
         let ks: Vec<usize> = members
             .iter()
             .filter_map(|&n| r.tracks.iter().position(|t| t.number == n))
@@ -241,7 +271,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                     } else {
                         String::new()
                     };
-                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, midlines)?;
+                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, None, midlines)?;
                     let x0 = (i % PER_ROW) * (cw + gap) + (cw - tw) / 2;
                     let y0 = head + (i / PER_ROW) * (ch + gap) + (ch - th) / 2;
                     for y in 0..th {
@@ -251,13 +281,24 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 }
                 if labels {
                     let mut pic = Picture::new(w, head)?;
-                    pic.label(&format!("{name}   hour {}", hour(f)), 6.0, 4.0, 20.0, WHITE);
+                    square(&mut pic, 6, 5, 18, gc);
+                    pic.label(
+                        &format!("{name}   hour {}", hour(f)),
+                        32.0,
+                        4.0,
+                        20.0,
+                        WHITE,
+                    );
                     px[..w * head].copy_from_slice(pic.pixels());
                 }
                 Ok(shrink((w, h, px), k_shrink))
             })
             .collect::<Result<Vec<_>>>()?;
-        save_gif(&td.join(format!("group_{}.gif", file_part(name))), &frames)?;
+        save_gif(
+            &td.join(format!("group_{}.gif", file_part(name))),
+            &frames,
+            Some(gc),
+        )?;
     }
     Ok(())
 }
@@ -268,11 +309,17 @@ mod tests {
 
     #[test]
     fn palette_and_index() {
-        assert!(palette().len() <= 3 * 256);
-        assert_eq!(index([0, 0, 0]), 0);
-        assert_eq!(index([255, 255, 255]), (GREYS - 1) as u8);
-        assert_eq!(index([230, 50, 45]), GREYS as u8, "red");
-        assert_eq!(index([10, 210, 250]), (GREYS + 4) as u8, "cyan");
+        let acc = accents(None);
+        assert!(palette(&acc).len() <= 3 * 256);
+        assert_eq!(index([0, 0, 0], &acc), 0);
+        assert_eq!(index([255, 255, 255], &acc), (GREYS - 1) as u8);
+        assert_eq!(index([230, 50, 45], &acc), GREYS as u8, "red");
+        assert_eq!(index([10, 210, 250], &acc), (GREYS + 4) as u8, "cyan");
+        // A group's colour is kept as it is
+        let acc = accents(Some([204, 121, 167]));
+        let i = index([204, 121, 167], &acc) as usize - GREYS;
+        assert_eq!(acc[i], [204, 121, 167]);
+        assert_eq!(*acc.last().unwrap(), WHITE);
         let (w, h, px) = shrink(
             (
                 4,

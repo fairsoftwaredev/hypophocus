@@ -1,6 +1,21 @@
 //! The "Seedlings and groups" fields: which seedlings to analyse, which to
 //! leave out, and named groups, as typed [comma-separated numbers], read
-//! into what goes into plate.toml [`select`, `exclude`, `[groups]`].
+//! into what goes into plate.toml [`select`, `exclude`, `[groups]`,
+//! `[group_colours]`].
+
+use std::collections::BTreeMap;
+
+/// Colour-blind-safe colours offered for groups [the graphs' defaults,
+/// in their order], with names.
+pub const PALETTE: [([u8; 3], &str); 7] = [
+    (hypoquantyl::plot::SERIES_COLOURS[0], "blue"),
+    (hypoquantyl::plot::SERIES_COLOURS[1], "orange"),
+    (hypoquantyl::plot::SERIES_COLOURS[2], "bluish green"),
+    (hypoquantyl::plot::SERIES_COLOURS[3], "vermillion"),
+    (hypoquantyl::plot::SERIES_COLOURS[4], "reddish purple"),
+    (hypoquantyl::plot::SERIES_COLOURS[5], "sky blue"),
+    (hypoquantyl::plot::SERIES_COLOURS[6], "black"),
+];
 
 /// The fields as typed.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -16,6 +31,8 @@ pub struct Fields {
 pub struct GroupField {
     pub name: String,
     pub numbers: String,
+    /// Picked colour [None: by its place, as in the graphs]
+    pub colour: Option<[u8; 3]>,
 }
 
 /// What the fields mean, as plate.toml holds it.
@@ -24,6 +41,8 @@ pub struct Picked {
     pub include: Vec<usize>,
     pub exclude: Vec<usize>,
     pub groups: Vec<(String, Vec<usize>)>,
+    /// Picked colours of groups [`[group_colours]`]
+    pub colours: BTreeMap<String, [u8; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,6 +73,15 @@ pub enum Kind {
 }
 
 impl Picked {
+    /// Colour of group `i`: as picked, else by its place [as the graphs].
+    pub fn colour(&self, i: usize) -> [u8; 3] {
+        self.groups
+            .get(i)
+            .and_then(|(name, _)| self.colours.get(name))
+            .copied()
+            .unwrap_or_else(|| hypoquantyl::plot::default_colour(i))
+    }
+
     pub fn kind(&self, n: usize) -> Kind {
         if self.exclude.contains(&n) {
             return Kind::LeftOut;
@@ -65,6 +93,29 @@ impl Picked {
             return Kind::LeftOut;
         }
         Kind::Plain
+    }
+}
+
+impl Fields {
+    /// Colour of group row `i`: as picked, else by its place.
+    pub fn colour(&self, i: usize) -> [u8; 3] {
+        self.groups[i]
+            .colour
+            .unwrap_or_else(|| hypoquantyl::plot::default_colour(i))
+    }
+
+    /// A new, empty group, in the first offered colour no other group has.
+    pub fn add_group(&mut self) {
+        let used: Vec<[u8; 3]> = (0..self.groups.len()).map(|i| self.colour(i)).collect();
+        let colour = PALETTE
+            .iter()
+            .map(|(c, _)| *c)
+            .find(|c| !used.contains(c))
+            .unwrap_or_else(|| hypoquantyl::plot::default_colour(self.groups.len()));
+        self.groups.push(GroupField {
+            colour: Some(colour),
+            ..Default::default()
+        });
     }
 }
 
@@ -112,6 +163,7 @@ pub fn fields(p: &Picked) -> Fields {
             .map(|(name, v)| GroupField {
                 name: name.clone(),
                 numbers: list(v),
+                colour: p.colours.get(name).copied(),
             })
             .collect(),
     }
@@ -158,6 +210,7 @@ pub fn resolve(f: &Fields, max: Option<usize>) -> (Picked, Vec<Notice>) {
     let include = field("Only these", &f.include, &mut note);
     let exclude = field("Leave out", &f.exclude, &mut note);
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut colours = BTreeMap::new();
     for (i, g) in f.groups.iter().enumerate() {
         let name = g.name.trim().to_string();
         let label = if name.is_empty() {
@@ -213,6 +266,9 @@ pub fn resolve(f: &Fields, max: Option<usize>) -> (Picked, Vec<Notice>) {
                 ),
             );
         }
+        if let Some(c) = g.colour {
+            colours.insert(name.clone(), c);
+        }
         groups.push((name, keep));
     }
     notes.sort_by(|a, b| b.level.cmp(&a.level));
@@ -221,6 +277,7 @@ pub fn resolve(f: &Fields, max: Option<usize>) -> (Picked, Vec<Notice>) {
             include,
             exclude,
             groups,
+            colours,
         },
         notes,
     )
@@ -234,6 +291,7 @@ mod tests {
         GroupField {
             name: name.into(),
             numbers: numbers.into(),
+            colour: None,
         }
     }
 
@@ -294,12 +352,27 @@ mod tests {
         let p = Picked {
             include: vec![1, 2],
             exclude: vec![2],
-            groups: vec![("A".into(), vec![7])],
+            groups: vec![("A".into(), vec![7]), ("B".into(), vec![8])],
+            colours: [("B".to_string(), [1, 2, 3])].into(),
         };
         assert_eq!(p.kind(1), Kind::Plain);
         assert_eq!(p.kind(2), Kind::LeftOut);
         assert_eq!(p.kind(7), Kind::Group(0), "a group is analysed");
         assert_eq!(p.kind(3), Kind::LeftOut, "not among only these");
         assert_eq!(resolve(&fields(&p), None).0, p);
+        assert_eq!(p.colour(0), hypoquantyl::plot::SERIES_COLOURS[0]);
+        assert_eq!(p.colour(1), [1, 2, 3]);
+    }
+
+    #[test]
+    fn new_groups_get_a_free_colour() {
+        let mut f = Fields::default();
+        f.add_group();
+        f.add_group();
+        assert_eq!(f.colour(0), PALETTE[0].0);
+        assert_eq!(f.colour(1), PALETTE[1].0);
+        f.groups.remove(0);
+        f.add_group();
+        assert_eq!(f.colour(1), PALETTE[0].0, "the blue is free again");
     }
 }

@@ -414,6 +414,8 @@ pub struct LinePanel<'a> {
     /// Coloured mean curves with their standard error bands and a legend
     /// [e.g. one per group; drawn instead of `mean` when not empty]
     pub series: Vec<Series<'a>>,
+    /// Colour of `mean` and its band [None: blue]
+    pub colour: Option<Rgb>,
 }
 
 /// A named, coloured curve with its standard error band.
@@ -421,6 +423,7 @@ pub struct Series<'a> {
     pub name: String,
     pub mean: &'a [f64],
     pub sem: &'a [f64],
+    pub colour: Rgb,
 }
 
 /// Colours for series that colour-blind readers can tell apart [Okabe and
@@ -434,6 +437,27 @@ pub const SERIES_COLOURS: [Rgb; 7] = [
     [86, 180, 233],
     [0, 0, 0],
 ];
+
+/// Default colour of series `i` [e.g. the i-th group].
+pub fn default_colour(i: usize) -> Rgb {
+    SERIES_COLOURS[i % SERIES_COLOURS.len()]
+}
+
+/// A colour written like "#0072B2" [the # may be left out].
+pub fn parse_hex(s: &str) -> Option<Rgb> {
+    let h = s.trim();
+    let h = h.strip_prefix('#').unwrap_or(h);
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([b(0)?, b(2)?, b(4)?])
+}
+
+/// A colour written like "#0072B2".
+pub fn hex(c: Rgb) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
 
 impl Canvas {
     /// Line `w` pixels wide, anti-aliased by covering it with discs.
@@ -554,17 +578,12 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
                 }
             }
         };
+        let mean_colour = p.colour.unwrap_or(BLUE);
         if p.series.is_empty() {
-            band(&mut cv, p.mean, p.sem, BLUE, 0.18);
+            band(&mut cv, p.mean, p.sem, mean_colour, 0.18);
         }
-        for (k, sr) in p.series.iter().enumerate() {
-            band(
-                &mut cv,
-                sr.mean,
-                sr.sem,
-                SERIES_COLOURS[k % SERIES_COLOURS.len()],
-                0.14,
-            );
+        for sr in &p.series {
+            band(&mut cv, sr.mean, sr.sem, sr.colour, 0.14);
         }
         // Lines: seedlings thin and grey, the mean thick and blue
         let draw = |cv: &mut Canvas, v: &[f64], wdt: f64, c: Rgb| {
@@ -579,22 +598,17 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
             draw(&mut cv, o, 1.5, [150, 150, 150]);
         }
         if p.series.is_empty() {
-            draw(&mut cv, p.mean, 3.5, BLUE);
+            draw(&mut cv, p.mean, 3.5, mean_colour);
         }
-        for (k, sr) in p.series.iter().enumerate() {
-            draw(
-                &mut cv,
-                sr.mean,
-                3.5,
-                SERIES_COLOURS[k % SERIES_COLOURS.len()],
-            );
+        for sr in &p.series {
+            draw(&mut cv, sr.mean, 3.5, sr.colour);
         }
         if let Some(f) = p.fit {
             draw(&mut cv, f, 3.0, RED);
         }
         // Legend [below the chart, rows of up to three]
         for (k, sr) in p.series.iter().enumerate() {
-            let c = SERIES_COLOURS[k % SERIES_COLOURS.len()];
+            let c = sr.colour;
             let y = (y0 + ht + 100 + 32 * (k / 3) as i64) as f64;
             let x = (x0 + (k % 3) as i64 * wd / 3) as f64;
             cv.line((x, y), (x + 36.0, y), 4.0, c);
@@ -702,6 +716,15 @@ impl Picture {
             for x in 0..w {
                 let v = px[y * w + x];
                 self.cv.put((x0 + x) as i64, (y0 + y) as i64, [v, v, v]);
+            }
+        }
+    }
+
+    /// Filled rectangle.
+    pub fn rect(&mut self, x0: usize, y0: usize, w: usize, h: usize, c: [u8; 3]) {
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                self.cv.put(x as i64, y as i64, c);
             }
         }
     }

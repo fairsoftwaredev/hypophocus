@@ -83,6 +83,11 @@ apex_fraction = 1.0  # fitted velocity at the apex at most this x vmax [1: no li
 # Col-0 = [3, 4, 5, 7]
 # phot1 = [15, 45, 46]
 
+[group_colours]
+# Colour of a group in the graphs, the timelapse and the app, e.g.
+# phot1 = "#CC79A7". A group without one gets the next of blue, orange,
+# bluish green, vermillion, reddish purple, sky blue and black.
+
 [plot]
 regr_range = [0.0, 0.6]          # colour range of the REGR map [% / h]
 tip_angle_range = [0.0, 0.0]     # y range of the tip angle charts [deg; [0, 0]: from the values]

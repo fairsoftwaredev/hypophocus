@@ -339,7 +339,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             let w = if selected { width + 2.0 } else { width };
             // Red, a group's colour [as in the graphs], or grey: left out
             let colour = match e.picked.kind(s.number) {
-                crate::seedlings::Kind::Group(i) => crate::app::group_colour(i),
+                crate::seedlings::Kind::Group(i) => crate::app::group_colour(e, i),
                 crate::seedlings::Kind::Plain => RED,
                 crate::seedlings::Kind::LeftOut => Color32::from_gray(150),
             };

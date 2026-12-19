@@ -431,10 +431,12 @@ fn screenshots() {
                 GroupField {
                     name: "Col-0".into(),
                     numbers: "21, 22,23 ,24, 22".into(),
+                    colour: None,
                 },
                 GroupField {
                     name: "phot1".into(),
                     numbers: "25,26,27,28".into(),
+                    colour: None,
                 },
             ],
         };
@@ -450,6 +452,19 @@ fn screenshots() {
     assert_eq!(cfg.groups.of(23), Some("Col-0"));
     assert_eq!(cfg.groups.of(28), Some("phot1"));
     save(&mut h, &out, "9_groups.png");
+    // A colour picked for phot1: saved once its menu closes
+    h.get_by_label("Colour of group phot1").click();
+    h.run_steps(3);
+    save(&mut h, &out, "9b_colour_menu.png");
+    h.get_by_label("reddish purple").click();
+    h.run_steps(4);
+    let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
+    assert_eq!(cfg.group_colour("phot1"), [204, 121, 167]);
+    assert_eq!(
+        cfg.group_colour("Col-0"),
+        hypoquantyl::plot::SERIES_COLOURS[0]
+    );
+    save(&mut h, &out, "9c_colour_picked.png");
     // In a group and left out, or in two groups: not saved, the run waits
     {
         let e = h.state_mut().exp.as_mut().unwrap();
