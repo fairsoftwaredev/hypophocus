@@ -65,7 +65,10 @@ the path in Terminal].
      Logitech MX Master] to move sideways;
    - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
    - hold Space and drag to move the photo [a drag without Space only
-     moves a dot].
+     moves a dot];
+   - while a dot is dragged, a magnifier beside the pointer shows the
+     spot with a crosshair; zoomed in, a small map of the whole photo in
+     the bottom right corner marks the part shown.
 
    Corrections are saved in `results/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.

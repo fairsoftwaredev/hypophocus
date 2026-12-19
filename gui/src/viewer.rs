@@ -397,6 +397,28 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             }
         }
     }
+    // While dragging a cut point: the photo around it magnified, beside
+    // the pointer, with a crosshair on the point
+    if let (Some(d), Some(p)) = (e.drag, resp.interact_pointer_pos()) {
+        let line = cuts
+            .seedlings
+            .get(d.seedling)
+            .and_then(|s| s.frames.get(e.frame)?.as_ref())
+            .map(|fc| fc.uncut.as_slice())
+            .unwrap_or(&[]);
+        magnifier(
+            &painter,
+            rect,
+            tex_id,
+            img,
+            &v,
+            p,
+            Pos2::new(d.at[0], d.at[1]),
+            line,
+        );
+    }
+    // Where the shown part is on the whole photo, when it is not all shown
+    minimap(&painter, rect, tex_id, img, &v);
     if e.drag.is_some() || (space && resp.dragged()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     } else if hovered.is_some() || (space && resp.hovered()) {
@@ -404,6 +426,114 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     }
     // Last, so that a new photo or seedling is drawn whole in the next frame
     keys(ui, e, rect);
+}
+
+/// Size of the magnifier [screen points] and how far from the pointer.
+const LOUPE: f32 = 200.0;
+const LOUPE_GAP: f32 = 30.0;
+
+/// The photo around `at` [photo pixels] magnified, in a square beside the
+/// pointer `p` [on the side with room], with a crosshair on `at` and the
+/// seedling's midline `line`.
+#[allow(clippy::too_many_arguments)]
+fn magnifier(
+    painter: &egui::Painter,
+    rect: Rect,
+    tex: egui::TextureId,
+    img: Vec2,
+    v: &View,
+    p: Pos2,
+    at: Pos2,
+    line: &[[f32; 2]],
+) {
+    // Up and right of the pointer; flipped where there is no room
+    let mut min = Pos2::new(p.x + LOUPE_GAP, p.y - LOUPE_GAP - LOUPE);
+    if min.x + LOUPE > rect.right() {
+        min.x = p.x - LOUPE_GAP - LOUPE;
+    }
+    if min.y < rect.top() {
+        min.y = p.y + LOUPE_GAP;
+    }
+    let loupe = Rect::from_min_size(min, Vec2::splat(LOUPE));
+    // Screen points per photo pixel: 2.5 x the view, at least 2, at most 8
+    let zoom = (v.zoom * 2.5).clamp(2.0, 8.0);
+    let half = LOUPE / 2.0 / zoom;
+    let uv = Rect::from_min_max(
+        Pos2::new((at.x - half) / img.x, (at.y - half) / img.y),
+        Pos2::new((at.x + half) / img.x, (at.y + half) / img.y),
+    );
+    painter.rect_filled(loupe.expand(3.0), 4.0, Color32::from_gray(20));
+    let inner = painter.with_clip_rect(loupe.intersect(painter.clip_rect()));
+    inner.rect_filled(loupe, 0.0, Color32::BLACK);
+    inner.image(tex, loupe, uv, Color32::WHITE);
+    let to = |q: [f32; 2]| loupe.center() + (Vec2::new(q[0], q[1]) - at.to_vec2()) * zoom;
+    if line.len() >= 2 {
+        inner.add(egui::Shape::line(
+            line.iter().map(|&q| to(q)).collect(),
+            Stroke::new(1.0, GREY),
+        ));
+    }
+    // Crosshair, open in the middle so the point stays visible
+    let c = loupe.center();
+    for (a, b) in [
+        (Vec2::new(-LOUPE / 2.0, 0.0), Vec2::new(-6.0, 0.0)),
+        (Vec2::new(6.0, 0.0), Vec2::new(LOUPE / 2.0, 0.0)),
+        (Vec2::new(0.0, -LOUPE / 2.0), Vec2::new(0.0, -6.0)),
+        (Vec2::new(0.0, 6.0), Vec2::new(0.0, LOUPE / 2.0)),
+    ] {
+        inner.line_segment(
+            [c + a, c + b],
+            Stroke::new(3.0, Color32::from_black_alpha(160)),
+        );
+        inner.line_segment([c + a, c + b], Stroke::new(1.0, CYAN));
+    }
+    inner.circle_stroke(c, 1.5, Stroke::new(1.0, CYAN));
+    painter.rect_stroke(
+        loupe.expand(3.0),
+        4.0,
+        Stroke::new(1.5, Color32::from_gray(200)),
+        egui::StrokeKind::Outside,
+    );
+}
+
+/// Largest side of the minimap [screen points].
+const MINIMAP: f32 = 200.0;
+
+/// The whole photo small in the bottom right corner, with a frame where
+/// the shown part is; only when part of the photo is out of view.
+fn minimap(painter: &egui::Painter, rect: Rect, tex: egui::TextureId, img: Vec2, v: &View) {
+    let shown = Rect::from_min_max(to_img(v, rect, rect.min), to_img(v, rect, rect.max));
+    let whole = Rect::from_min_max(Pos2::ZERO, img.to_pos2());
+    if shown.contains_rect(whole) {
+        return;
+    }
+    let s = (MINIMAP / img.x).min(MINIMAP / img.y);
+    let size = img * s;
+    let map = Rect::from_min_size(rect.max - size - Vec2::splat(12.0), size);
+    painter.rect_filled(map.expand(3.0), 3.0, Color32::from_black_alpha(200));
+    painter.image(
+        tex,
+        map,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    let part = shown.intersect(whole);
+    let frame = Rect::from_min_max(
+        map.min + part.min.to_vec2() * s,
+        map.min + part.max.to_vec2() * s,
+    );
+    painter.rect_stroke(
+        frame,
+        0.0,
+        Stroke::new(1.5, YELLOW),
+        egui::StrokeKind::Middle,
+    );
+    painter.rect_stroke(
+        map.expand(3.0),
+        3.0,
+        Stroke::new(1.0, Color32::from_gray(120)),
+        egui::StrokeKind::Outside,
+    );
 }
 
 /// Left / right: photo [same view]; up / down: seedling [view moves to it].

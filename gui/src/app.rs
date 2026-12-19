@@ -561,7 +561,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.collapsing("How to correct", |ui| {
             use crate::platform::{COMMAND, DELETE};
             ui.small(format!(
-                "- Drag a dot to where the hypocotyl really starts or ends.\n\
+                "- Drag a dot to where the hypocotyl really starts or ends. While dragging, a magnifier beside the pointer shows the spot, with a crosshair on the dot.\n\
                  - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
                  - White: found automatically. Cyan: corrected by you.\n\
                  - Dark grey: no cut point found [the cotyledons or the root-shoot junction were not recognised], the line just ends there. Drag it to set one.\n\
@@ -572,6 +572,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
                  - {COMMAND} + scroll, or pinch, to zoom.\n\
                  - Hold Space and drag to move the photo.\n\
+                 - Zoomed in, the small photo in the bottom right corner shows where you are.\n\
                  - Then press \"Re-run analysis\" at the bottom."
             ));
         });

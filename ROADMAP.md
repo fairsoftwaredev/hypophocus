@@ -14,8 +14,14 @@ builds it with `hq`]:
   seedling number, photo name and hour always shown [all as described
   below].
 - *Run analysis* pinned at the bottom of the sidebar as the main button,
-  with *Output* [opens the results folder] next to it. A notice says when
-  the corrections have changed since the last run.
+  with *Show results* [opens the results folder] below it. A notice says
+  when the corrections have changed since the last run.
+- A minimap of the whole photo in the bottom right corner while zoomed in
+  [display only], and a magnifier with a crosshair beside the pointer
+  while a cut point is dragged [instead of a keyboard shortcut overlay].
+- Timelapse GIFs per seedling and group [up to 3 a row], written by every
+  run [`plot.timelapse`; ~10 % longer runs]. If that turns out annoyingly
+  slow, move them to a button in the app.
 
 **Next:** the sidebar for groups and include/exclude, with the group
 colours [below]. **Later:** a ready-made Mac app to download, so nobody
@@ -107,6 +113,17 @@ Open for the re-tracing:
   (a small step, about 0.3 mm, on Sarah's seedling 25).
 
 ## Other open items
+
+- **Add a seedling by hand** where it was not detected in a photo [or not
+  at all]: draw or click its midline. Needs a way to say which seedling
+  is meant [its number, or a new one]. Later.
+- **Lines running into background stripes:** in Sarah's series the bright
+  vertical stripes of the plate join some midlines: seedling 22 is
+  rejected in hour 0 [its line runs up the stem and down a stripe, so it
+  counts as horizontal], and seedling 21's line runs up a stripe in hours
+  0 and 1 [hour 1 is then not matched to 21]. First try a black card
+  board behind the plate for a darker, even background; fix the
+  detection afterwards if still needed.
 
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
