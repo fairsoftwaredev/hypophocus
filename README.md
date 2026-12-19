@@ -79,10 +79,9 @@ the path in Terminal].
    A field is saved to `plate.toml` [`select`, `exclude`, `[groups]`] when
    you press Enter or click elsewhere; press *Re-run analysis* to use it.
    - A number typed twice is counted once.
-   - A seedling typed into a second group stays in the first one.
-   - A seedling in a group can't also be left out: that is not saved, and
-     the analysis waits until it is fixed. So does a number with no
-     seedling.
+   - A seedling can be in one group only, and a seedling in a group can't
+     also be left out: either is not saved, and the analysis waits until
+     it is fixed. So does a number with no seedling.
    - In the photo each group has the colour of its curves in the graphs;
      red: analysed, in no group; grey: left out.
 

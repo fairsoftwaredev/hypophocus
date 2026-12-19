@@ -419,8 +419,8 @@ fn screenshots() {
         save(&mut h, &out, "8b_carried_ring_photo_before.png");
     }
 
-    // 9. Seedlings and groups: two groups, one seedling typed into both
-    // [stays in the first], one left out; colours in the photo
+    // 9. Seedlings and groups: two groups, one left out; colours in the
+    // photo
     {
         use hq_gui::seedlings::{Fields, GroupField};
         let e = h.state_mut().exp.as_mut().unwrap();
@@ -434,7 +434,7 @@ fn screenshots() {
                 },
                 GroupField {
                     name: "phot1".into(),
-                    numbers: "25,26,27,28,23".into(),
+                    numbers: "25,26,27,28".into(),
                 },
             ],
         };
@@ -447,16 +447,22 @@ fn screenshots() {
     wait_photo(&mut h);
     let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
     assert_eq!(cfg.data.exclude, vec![29]);
-    assert_eq!(cfg.groups.of(23), Some("Col-0"), "stays in the first group");
+    assert_eq!(cfg.groups.of(23), Some("Col-0"));
     assert_eq!(cfg.groups.of(28), Some("phot1"));
     save(&mut h, &out, "9_groups.png");
-    // In a group and left out: not saved, the run waits
+    // In a group and left out, or in two groups: not saved, the run waits
     {
         let e = h.state_mut().exp.as_mut().unwrap();
         e.fields.exclude = "29, 25".into();
+        e.fields.groups[1].numbers = "25,26,27,28,23".into();
         e.save_picked();
     }
     let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
     assert_eq!(cfg.data.exclude, vec![29], "a blocked change is not saved");
+    assert_eq!(
+        cfg.groups.of(23),
+        Some("Col-0"),
+        "a blocked change is not saved"
+    );
     save(&mut h, &out, "9a_groups_blocked.png");
 }

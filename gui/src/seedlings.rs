@@ -182,18 +182,20 @@ pub fn resolve(f: &Fields, max: Option<usize>) -> (Picked, Vec<Notice>) {
             );
             continue;
         }
-        // A seedling stays in the first group it was put in
-        let mut keep = Vec::new();
-        for n in v {
-            if let Some((other, _)) = groups.iter().find(|(_, w)| w.contains(&n)) {
+        // A seedling belongs to one group only
+        for (other, w) in &groups {
+            let both: Vec<usize> = v.iter().copied().filter(|n| w.contains(n)).collect();
+            if !both.is_empty() {
                 note(
-                    Level::Warn,
-                    format!("{label}: seedling {n} is in group '{other}' already and stays there."),
+                    Level::Block,
+                    format!(
+                        "{label}: seedling {} is also in group '{other}'. Take it out of one of them.",
+                        list(&both)
+                    ),
                 );
-            } else {
-                keep.push(n);
             }
         }
+        let keep = v;
         if keep.is_empty() {
             continue;
         }
@@ -262,13 +264,19 @@ mod tests {
         let (p, notes) = resolve(&f, Some(56));
         assert_eq!(
             p.groups,
-            vec![("Col-0".into(), vec![3, 4]), ("phot1".into(), vec![15])],
-            "4 stays in the first group; no name or no numbers: not used"
+            vec![("Col-0".into(), vec![3, 4]), ("phot1".into(), vec![4, 15])],
+            "no name or no numbers: not used"
         );
-        assert!(notes.iter().all(|n| n.level < Level::Block));
         assert!(notes.iter().any(|n| n.text.contains("typed twice")));
-        assert!(notes.iter().any(|n| n.text.contains("stays there")));
         assert!(notes.iter().any(|n| n.text.contains("has no name")));
+        // In two groups: blocks
+        let two: Vec<_> = notes.iter().filter(|n| n.level == Level::Block).collect();
+        assert_eq!(two.len(), 1, "{notes:?}");
+        assert!(two[0].text.contains("seedling 4 is also in group 'Col-0'"));
+        let mut f = f;
+        f.groups[1].numbers = "15".into();
+        let (_, notes) = resolve(&f, Some(56));
+        assert!(notes.iter().all(|n| n.level < Level::Block));
         // In a group and left out, or no such seedling: blocks
         let mut g = f.clone();
         g.exclude = "15, 99".into();

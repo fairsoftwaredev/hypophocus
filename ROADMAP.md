@@ -25,9 +25,10 @@ builds it with `hq`]:
   slow, move them to a button in the app.
 
 - *Seedlings and groups* in the sidebar [the first draft below], saved on
-  Enter or leaving a field; a seedling both in a group and left out [or a
-  number with no seedling] is not saved and the run waits until it is
-  fixed. Seedlings are coloured by group in the photo right away.
+  Enter or leaving a field; a seedling in two groups, both in a group and
+  left out, or a number with no seedling is not saved and the run waits
+  until it is fixed [changed from the draft: a second group was a warning
+  first]. Seedlings are coloured by group in the photo right away.
 
 **Later:** a ready-made Mac app to download, so nobody
 has to install Rust or type commands.
@@ -78,8 +79,8 @@ The GUI should let the user:
   - A number entered twice is counted once, and the user is told about the
     duplicate.
   - A seedling belongs to at most one group. If a number is entered in a
-    second group, the user is warned and the seedling stays only in the
-    first group.
+    second group, that is an error: not saved, and the run waits until it
+    is fixed [first drafted as a warning, keeping it in the first group].
   - The include and exclude fields work the same way: comma-separated
     numbers, spaces ignored, duplicates counted once with a notice.
   - The sidebar does not list the seedlings. The user reads the numbers
