@@ -1,8 +1,9 @@
 //! Files `hq run` writes into the output folder:
 //!
 //! - `overview.png`: first and last frame with every seedling's midline and
-//!   number [red: analysed, orange: left out automatically, grey: left out
-//!   by `select` / `exclude`; dashed: not found in that frame, drawn from
+//!   number [red: analysed, orange: growth left out automatically [tip
+//!   angle and curvature still analysed], brown: a fragment, left out,
+//!   grey: left out by `select` / `exclude`; dashed: not found in that frame, drawn from
 //!   the nearest frame]; `previews/`: the same for every frame
 //!   [`previews = true`]
 //! - `seedlings.csv`: each seedling's number, use and reason, frames found,
@@ -18,8 +19,8 @@
 //! - fits: `fits.csv` [a row per analysed seedling], `velocity_fit.csv`,
 //!   `regr_fit.csv`, `tip_angle_fit.csv` [the fitted curves], `fits/`
 //!   [a figure per seedling: data and fit]; with groups `groups.csv`,
-//!   `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv` and
-//!   `group_<name>.png`
+//!   `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv`,
+//!   `group_<name>.png` and `groups_overlay.png` [all groups in one figure]
 //! - `results.json`: settings and all numbers; `midlines.json`: every
 //!   seedling's midline per frame [x, y pixels, base to apex]
 
@@ -40,6 +41,7 @@ use std::path::{Path, PathBuf};
 const RED: [u8; 3] = [235, 40, 40];
 const ORANGE: [u8; 3] = [255, 150, 0];
 const GREY: [u8; 3] = [140, 140, 140];
+const BROWN: [u8; 3] = [150, 85, 40];
 const YELLOW: [u8; 3] = [255, 230, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
 
@@ -47,6 +49,7 @@ fn colour(u: &Use) -> [u8; 3] {
     match u {
         Use::Used => RED,
         Use::Flagged(_) => ORANGE,
+        Use::Dropped(_) => BROWN,
         Use::NotSelected => GREY,
     }
 }
@@ -120,7 +123,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
         draw_frame(&mut pic, r, 0, 0.0, hpf);
         draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, hpf);
         pic.label(
-            "red: analysed    orange: left out automatically [see seedlings.csv]    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
+            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
             20.0,
             (a.2.max(b.2) + 8) as f64,
             28.0,
@@ -193,7 +196,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         let last = t.frames.iter().rev().flatten().next().unwrap();
         let (use_s, why) = match u {
             Use::Used => ("used", String::new()),
-            Use::Flagged(w) => ("left out", w.clone()),
+            Use::Flagged(w) => ("bending only", w.clone()),
+            Use::Dropped(w) => ("left out", w.clone()),
             Use::NotSelected => ("not selected", String::new()),
         };
         writeln!(
@@ -242,6 +246,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         "detections_per_frame": r.counts.iter().map(|c| json!({"found": c.0, "kept": c.1})).collect::<Vec<_>>(),
         "seedlings": seeds,
         "used": used.iter().map(|&i| numbers[i]).collect::<Vec<_>>(),
+        "used_for_bending": (0..r.tracks.len()).filter(|&i| r.uses[i].bending()).map(|i| numbers[i]).collect::<Vec<_>>(),
     });
 
     // Growth
@@ -290,6 +295,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         range: [0.0, 0.0],
                         xlabel: "distance from the apex (mm)".into(),
                         fit: None,
+                        series: Vec::new(),
                     },
                     LinePanel {
                         title: format!("REGR (% / h)\n{n} seedlings"),
@@ -301,6 +307,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         range: [0.0, 0.0],
                         xlabel: "distance from the apex (mm)".into(),
                         fit: None,
+                        series: Vec::new(),
                     },
                 ],
                 None,
@@ -422,6 +429,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         range: cfg.plot.tip_angle_range,
                         xlabel: String::new(),
                         fit: None,
+                        series: Vec::new(),
                     },
                     LinePanel {
                         title: "Change since the first frame (deg)".into(),
@@ -433,6 +441,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         range: cfg.plot.tip_angle_range,
                         xlabel: String::new(),
                         fit: None,
+                        series: Vec::new(),
                     },
                 ],
                 None,
@@ -481,7 +490,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         .map(|(t, u)| {
             json!({
                 "name": format!("seedling_{}", t.number),
-                "exclude": *u != Use::Used,
+                "exclude": !u.bending(),
                 "midlines": t.frames.iter().map(|d| d.as_ref().map_or(Vec::new(), |d| {
                     d.path.iter().rev().map(|q| [r1(q[1]), r1(q[0])]).collect::<Vec<_>>()
                 })).collect::<Vec<_>>(),
@@ -638,8 +647,10 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
     let hours: Vec<f64> = (0..nf).map(|k| k as f64 * hpf).collect();
     let dist: Vec<f64> = r.distances_px.iter().map(|d| d / ppm).collect();
     let max_mm = cfg.growth.max_mm;
+    // Every analysed seedling [its growth fit is None when its growth was
+    // left out]
     let used: Vec<usize> = (0..r.tracks.len())
-        .filter(|&i| r.uses[i] == Use::Used)
+        .filter(|&i| r.uses[i].bending())
         .collect();
     let num = |i: usize| r.tracks[i].number;
     let vel = |i: usize| -> Option<&[f64]> { r.growth[i].as_ref()?.velocity.as_deref() };
@@ -768,6 +779,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 range: [0.0, 0.0],
                 xlabel: "distance from the apex (mm)".into(),
                 fit: Some(gf),
+                series: Vec::new(),
             });
         }
         if let (Some(a), Some(bf)) = (ang(i), bfit.as_deref()) {
@@ -782,6 +794,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 range: cfg.plot.tip_angle_range,
                 xlabel: String::new(),
                 fit: Some(bf),
+                series: Vec::new(),
             });
         }
         if !panels.is_empty() {
@@ -802,6 +815,10 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
     let mut cvd: Vec<Vec<f64>> = Vec::new();
     let mut crd: Vec<Vec<f64>> = Vec::new();
     let mut cad: Vec<Vec<f64>> = Vec::new();
+    // Each group's mean curves [name; velocity, REGR, tip angle: mean, sem
+    // and seedlings] for the overlay
+    type Curves = [(Vec<f64>, Vec<f64>, usize); 3];
+    let mut overlay: Vec<(String, Curves)> = Vec::new();
     for g in &f.groups {
         let name = clean(&g.name);
         let list: Vec<String> = g.members.iter().map(|&i| num(i).to_string()).collect();
@@ -869,6 +886,14 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
         write!(cv, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
         write!(cr, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
         write!(ca, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
+        overlay.push((
+            g.name.clone(),
+            [
+                (vm.clone(), ve.clone(), mv.len()),
+                (rm.clone(), re.clone(), mr.len()),
+                (am.clone(), ae.clone(), ma.len()),
+            ],
+        ));
         cvd.extend([vm.clone(), ve.clone(), vn, vfit.clone()]);
         crd.extend([rm.clone(), re.clone(), rn, rfit.clone()]);
         cad.extend([am.clone(), ae.clone(), an, afit.clone()]);
@@ -885,6 +910,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 range: [0.0, 0.0],
                 xlabel: "distance from the apex (mm)".into(),
                 fit: g.growth.is_some().then_some(&vfit[..]),
+                series: Vec::new(),
             });
         }
         if !mr.is_empty() {
@@ -898,6 +924,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 range: [0.0, 0.0],
                 xlabel: "distance from the apex (mm)".into(),
                 fit: g.growth.is_some().then_some(&rfit[..]),
+                series: Vec::new(),
             });
         }
         if !ma.is_empty() {
@@ -911,6 +938,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 range: cfg.plot.tip_angle_range,
                 xlabel: String::new(),
                 fit: g.bending.is_some().then_some(&afit[..]),
+                series: Vec::new(),
             });
         }
         if !panels.is_empty() {
@@ -918,6 +946,71 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
         }
     }
     write(&dir.join("groups.csv"), &s)?;
+
+    // All groups in one figure: mean +- sem of each, a colour per group
+    let series = |k: usize| -> Vec<crate::plot::Series> {
+        overlay
+            .iter()
+            .filter(|(_, c)| c[k].2 > 0)
+            .map(|(name, c)| crate::plot::Series {
+                name: format!("{name} (n = {})", c[k].2),
+                mean: &c[k].0,
+                sem: &c[k].1,
+            })
+            .collect()
+    };
+    let none_d = vec![f64::NAN; dist.len()];
+    let none_h = vec![f64::NAN; nf];
+    let mut panels = Vec::new();
+    for (k, title, ylabel, x, empty, range, xlabel) in [
+        (
+            0,
+            "velocity (mm / h)",
+            "mm / h",
+            &dist,
+            &none_d,
+            [0.0, 0.0],
+            "distance from the apex (mm)",
+        ),
+        (
+            1,
+            "REGR (% / h)",
+            "% / h",
+            &dist,
+            &none_d,
+            [0.0, 0.0],
+            "distance from the apex (mm)",
+        ),
+        (
+            2,
+            "tip angle (deg)",
+            "angle (deg)",
+            &hours,
+            &none_h,
+            cfg.plot.tip_angle_range,
+            "",
+        ),
+    ] {
+        let sr = series(k);
+        if sr.is_empty() {
+            continue;
+        }
+        panels.push(LinePanel {
+            title: format!("Groups: {title}\nmean +- standard error"),
+            ylabel: ylabel.into(),
+            hours: x,
+            mean: empty,
+            sem: empty,
+            others: Vec::new(),
+            range,
+            xlabel: xlabel.into(),
+            fit: None,
+            series: sr,
+        });
+    }
+    if !panels.is_empty() {
+        line_figure(&panels, None, &dir.join("groups_overlay.png"))?;
+    }
     let table = |head: String, x: Vec<String>, cols: &[Vec<f64>]| {
         let mut s = head;
         s.push('\n');

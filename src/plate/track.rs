@@ -66,6 +66,78 @@ pub fn cut_at_junctions(tracks: &mut [Track], ppm: f64) {
     }
 }
 
+/// Start every midline of a seedling below its cotyledons: where they were
+/// seen in that frame, or else so that as much hypocotyl is left as in the
+/// frames around it [the median within 3 frames, or of all frames when none
+/// is that close; measured from the base, which is fixed at the root-shoot
+/// junction, because where the line's top starts varies from frame to
+/// frame]. Seedlings whose cotyledons were seen in too few frames keep
+/// their whole tops.
+pub fn cut_at_cotyledons(tracks: &mut [Track]) {
+    const HALF_WINDOW: usize = 3;
+    for t in tracks {
+        let seen: Vec<Option<f64>> = t
+            .frames
+            .iter()
+            .map(|d| {
+                d.as_ref().and_then(|d| {
+                    d.cotyledons
+                        .map(|k| arc_len(&d.path[k.min(d.path.len() - 1)..]))
+                })
+            })
+            .collect();
+        let all: Vec<f64> = seen.iter().flatten().copied().collect();
+        if all.len() < 3.max(t.found() / 3) {
+            for d in t.frames.iter_mut().flatten() {
+                d.cotyledons = None;
+            }
+            continue;
+        }
+        let overall = nanmedian(&all);
+        let nf = t.frames.len();
+        for (f, slot) in t.frames.iter_mut().enumerate() {
+            let Some(d) = slot else { continue };
+            let near: Vec<f64> = seen[f.saturating_sub(HALF_WINDOW)..(f + HALF_WINDOW + 1).min(nf)]
+                .iter()
+                .flatten()
+                .copied()
+                .collect();
+            let k = match d.cotyledons {
+                // Seen in this frame: cut there
+                Some(k) => k,
+                None => {
+                    let keep = if near.is_empty() {
+                        overall
+                    } else {
+                        nanmedian(&near)
+                    };
+                    // First point with at most `keep` of the line below it
+                    let cut = d.length - keep;
+                    let mut acc = 0.0;
+                    let mut k = 0;
+                    while k + 1 < d.path.len() && acc < cut {
+                        let (a, b) = (d.path[k], d.path[k + 1]);
+                        acc += ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                        k += 1;
+                    }
+                    k
+                }
+            };
+            if k == 0 || d.path.len() < k + 10 {
+                d.cotyledons = None;
+                continue;
+            }
+            d.path.drain(..k);
+            d.width.drain(..k);
+            d.contrast.drain(..k);
+            d.ext = d.ext.saturating_sub(k);
+            d.junction = d.junction.and_then(|j| j.checked_sub(k));
+            d.length = arc_len(&d.path);
+            d.cotyledons = Some(0);
+        }
+    }
+}
+
 impl Track {
     pub fn found(&self) -> usize {
         self.frames.iter().filter(|f| f.is_some()).count()

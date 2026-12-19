@@ -38,6 +38,8 @@ pub struct Detection {
     pub border: bool,
     /// Where the hypocotyl meets the root [index into `path`], when seen
     pub junction: Option<usize>,
+    /// First point below the cotyledons [index into `path`], when seen
+    pub cotyledons: Option<usize>,
     /// Why it was rejected ["" = kept]
     pub reject: String,
 }
@@ -342,6 +344,7 @@ pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
             }
             let mut d = measure(pa, ext, wd, ct);
             d.junction = junction(&d.path, &d.width, d.ext, p.pix_per_mm);
+            d.cotyledons = cotyledons(&g, &d.path, &d.width, &d.contrast, d.ext, p.pix_per_mm);
             Some(d)
         })
         .collect();
@@ -487,6 +490,109 @@ pub fn junction(path: &[[f64; 2]], width: &[f64], ext: usize, ppm: f64) -> Optio
     (below < 0.75 * stem).then_some(ext + k)
 }
 
+/// Where the cotyledons end and the hypocotyl begins [index of the first
+/// point below them in `path`, apex first]. The stem keeps about the same
+/// thickness; the cotyledons widen quickly into blobs. The thickness at a
+/// point is twice the distance from it to the nearest dark pixel [in any
+/// direction, so it also grows where the path runs lengthwise into a
+/// cotyledon]. Walking up from the stem towards the apex to the first point,
+/// within the top 2 mm, that is clearly thicker than the stem, the cut is
+/// just below it, where the thickness is the stem's again. None when the top never gets thicker [e.g. folded cotyledons
+/// along the stem].
+pub fn cotyledons(
+    g: &Gray,
+    path: &[[f64; 2]],
+    width: &[f64],
+    contrast: &[f64],
+    ext: usize,
+    ppm: f64,
+) -> Option<usize> {
+    let n = path.len();
+    if n < ext + 10 {
+        return None;
+    }
+    let mut s = vec![0.0; n];
+    for i in ext + 1..n {
+        let (a, b) = (path[i - 1], path[i]);
+        s[i] = s[i - 1] + ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    }
+    let len = s[n - 1];
+    if len < 3.0 * ppm {
+        return None;
+    }
+    let at = |f: f64| s.partition_point(|&v| v < f).min(n - 1);
+    let stem: Vec<usize> = (at(0.2 * len)..at(0.6 * len)).step_by(2).collect();
+    if stem.len() < 3 {
+        return None;
+    }
+    let w = nanmedian(&stem.iter().map(|&i| width[i]).collect::<Vec<_>>());
+    if !(w > 0.0) {
+        return None;
+    }
+    // Dark: below the background plus 0.35 x the stem's contrast
+    let centre: Vec<f64> = stem
+        .iter()
+        .map(|&i| g.bilinear(path[i][0], path[i][1]))
+        .collect();
+    let bg = nanmedian(
+        &stem
+            .iter()
+            .zip(&centre)
+            .map(|(&i, c)| c - contrast[i])
+            .collect::<Vec<_>>(),
+    );
+    let thr = bg + 0.35 * (nanmedian(&centre) - bg);
+    let rmax = (3.0 * w).ceil() as i64;
+    // Distance to the nearest dark pixel [rmax when none is that close]
+    let half = |i: usize| {
+        let (cy, cx) = (path[i][0].round() as i64, path[i][1].round() as i64);
+        let mut best = (rmax * rmax) as f64;
+        for dy in -rmax..=rmax {
+            for dx in -rmax..=rmax {
+                let d2 = (dy * dy + dx * dx) as f64;
+                if d2 >= best {
+                    continue;
+                }
+                let (y, x) = (cy + dy, cx + dx);
+                if y < 0 || x < 0 || y >= g.h as i64 || x >= g.w as i64 {
+                    continue;
+                }
+                if (g.at(y as usize, x as usize) as f64) <= thr {
+                    best = d2;
+                }
+            }
+        }
+        best.sqrt()
+    };
+    let hs = nanmedian(&stem.iter().map(|&i| half(i)).collect::<Vec<_>>());
+    if !(hs > 0.0) {
+        return None;
+    }
+    let lim = at((2.0 * ppm).min(0.25 * len));
+    // Up from the stem: the first of two points in a row clearly thicker
+    let mut run = 0;
+    for i in (ext..=at(0.3 * len)).rev() {
+        if half(i) > 1.4 * hs + 1.0 {
+            run += 1;
+            if run == 2 {
+                if i + 1 >= lim {
+                    return None;
+                }
+                // Back down to where the thickness is the stem's again [the
+                // blob's edge]
+                let mut k = i + 2;
+                while k + 1 < n && half(k) > 1.15 * hs + 0.5 {
+                    k += 1;
+                }
+                return Some(k);
+            }
+        } else {
+            run = 0;
+        }
+    }
+    None
+}
+
 /// Features of a refined path.
 fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>) -> Detection {
     let n = path.len();
@@ -520,6 +626,7 @@ fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>)
         bg: f64::NAN,
         border: false,
         junction: None,
+        cotyledons: None,
         reject: String::new(),
     }
 }
@@ -565,5 +672,46 @@ mod junction_tests {
         let p = line(360);
         let w = vec![8.0; 360];
         assert_eq!(junction(&p, &w, 0, 30.0), None);
+    }
+}
+
+#[cfg(test)]
+mod cotyledon_tests {
+    use super::*;
+
+    /// A bright vertical stem 8 pixels wide from row 20 to 420, apex first,
+    /// optionally with a round blob [cotyledons] of radius 16 at row 34
+    fn seedling(blob: bool) -> (Gray, Vec<[f64; 2]>) {
+        let (w, h) = (200, 460);
+        let mut g = Gray::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let (fy, fx) = (y as f64, x as f64);
+                let on_stem = (20.0..=420.0).contains(&fy) && (fx - 100.0).abs() <= 4.0;
+                let on_blob = blob && ((fy - 34.0).powi(2) + (fx - 100.0).powi(2)).sqrt() <= 16.0;
+                g.d[y * w + x] = if on_stem || on_blob { 1.0 } else { 0.0 };
+            }
+        }
+        (g, (20..=420).map(|r| [r as f64, 100.0]).collect())
+    }
+
+    #[test]
+    fn cuts_below_the_cotyledons() {
+        let (g, p) = seedling(true);
+        let n = p.len();
+        let k = cotyledons(&g, &p, &vec![8.0; n], &vec![1.0; n], 0, 30.0).unwrap();
+        // The blob ends at row 50 [index 30]; the stem is as thick as
+        // usual from about row 45 on
+        assert!((24..=34).contains(&k), "cut at {k}");
+    }
+
+    #[test]
+    fn no_cotyledons_no_cut() {
+        let (g, p) = seedling(false);
+        let n = p.len();
+        assert_eq!(
+            cotyledons(&g, &p, &vec![8.0; n], &vec![1.0; n], 0, 30.0),
+            None
+        );
     }
 }

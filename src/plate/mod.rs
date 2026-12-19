@@ -169,6 +169,8 @@ pub struct PlateParams {
     /// End each midline where the hypocotyl meets the root [seed coat or
     /// where the line gets thinner]
     pub cut_root: bool,
+    /// Start each midline below the cotyledons
+    pub cut_cotyledons: bool,
 }
 
 impl Default for PlateParams {
@@ -184,6 +186,7 @@ impl Default for PlateParams {
             extend_apex: false,
             extend_threshold: 0.7,
             cut_root: true,
+            cut_cotyledons: true,
         }
     }
 }
@@ -360,15 +363,35 @@ fn load_gray(p: &Path) -> Result<Gray> {
     Ok(Gray::from_image(&crate::image::Image::load(p)?))
 }
 
+/// A seedling whose line is shorter than this fraction of the plate's
+/// typical seedling [median length] is a fragment
+const FRAGMENT: f64 = 0.5;
+
 /// How a seedling is used.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Use {
     /// In the analysis and the averages
     Used,
-    /// Left out automatically [the reason]
+    /// Growth [velocity, REGR] left out automatically [the reason]; tip
+    /// angle and curvature still analysed
     Flagged(String),
+    /// Left out of everything automatically [the reason; e.g. a fragment]
+    Dropped(String),
     /// Left out by `select` / `exclude`
     NotSelected,
+}
+
+impl Use {
+    /// In the velocity and REGR analysis
+    pub fn growth(&self) -> bool {
+        *self == Use::Used
+    }
+
+    /// In the tip angle and curvature analysis [the growth flags do not
+    /// concern it]
+    pub fn bending(&self) -> bool {
+        matches!(self, Use::Used | Use::Flagged(_))
+    }
 }
 
 /// Everything `hq run` found.
@@ -434,12 +457,10 @@ fn fit_all(
     let per: Vec<(Option<fit::Fit>, Option<fit::Fit>)> = (0..n)
         .into_par_iter()
         .map(|i| {
-            if uses[i] != Use::Used {
+            if !uses[i].bending() {
                 return (None, None);
             }
-            let g = cfg
-                .fit
-                .velocity
+            let g = (cfg.fit.velocity && uses[i].growth())
                 .then(|| velocity_of(growth, i).and_then(|v| fit::fit_growth(&dist, v, af)))
                 .flatten();
             let b = cfg
@@ -568,6 +589,17 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             tracks.len()
         ));
     }
+    if p.cut_cotyledons {
+        track::cut_at_cotyledons(&mut tracks);
+        let cut = tracks
+            .iter()
+            .filter(|t| t.frames.iter().flatten().any(|d| d.cotyledons.is_some()))
+            .count();
+        log(format!(
+            "cotyledons cut off for {cut} of {} seedlings",
+            tracks.len()
+        ));
+    }
     log(format!(
         "{} seedlings followed through the frames",
         tracks.len()
@@ -648,7 +680,18 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         vec![None; tracks.len()]
     };
 
-    // 5. Who is analysed
+    // 5. Who is analysed. Much shorter lines than the plate's typical
+    //    seedling are fragments [a broken detection, a piece of root]
+    let median_len = |t: &track::Track| {
+        filters::nanmedian(
+            &t.frames
+                .iter()
+                .flatten()
+                .map(|d| d.length)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let typical = filters::nanmedian(&tracks.iter().map(median_len).collect::<Vec<_>>());
     let uses: Vec<Use> = tracks
         .iter()
         .zip(&growth)
@@ -662,6 +705,12 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 Use::Used
             } else if !cfg.data.select.is_empty() {
                 Use::NotSelected
+            } else if median_len(t) < FRAGMENT * typical {
+                Use::Dropped(format!(
+                    "fragment [{:.1} mm, typical {:.1} mm]",
+                    median_len(t) / p.pix_per_mm,
+                    typical / p.pix_per_mm
+                ))
             } else {
                 match g.as_ref().map(|g| g.flag.clone()).filter(|f| !f.is_empty()) {
                     Some(f) => Use::Flagged(f),
@@ -671,9 +720,10 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         })
         .collect();
     log(format!(
-        "{} used, {} left out automatically, {} not selected",
+        "{} used, {} with growth left out automatically [tip angle still analysed], {} fragments left out, {} not selected",
         uses.iter().filter(|u| **u == Use::Used).count(),
         uses.iter().filter(|u| matches!(u, Use::Flagged(_))).count(),
+        uses.iter().filter(|u| matches!(u, Use::Dropped(_))).count(),
         uses.iter().filter(|u| **u == Use::NotSelected).count()
     ));
 
@@ -692,7 +742,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                     .collect()
             })
             .collect();
-        let avg: Vec<bool> = uses.iter().map(|u| *u == Use::Used).collect();
+        let avg: Vec<bool> = uses.iter().map(Use::bending).collect();
         Some(crate::bending::analyse(&mids, &avg, &cfg.bending, ppm)?)
     } else {
         None

@@ -411,7 +411,29 @@ pub struct LinePanel<'a> {
     pub xlabel: String,
     /// A fitted curve [drawn red, over the rest]
     pub fit: Option<&'a [f64]>,
+    /// Coloured mean curves with their standard error bands and a legend
+    /// [e.g. one per group; drawn instead of `mean` when not empty]
+    pub series: Vec<Series<'a>>,
 }
+
+/// A named, coloured curve with its standard error band.
+pub struct Series<'a> {
+    pub name: String,
+    pub mean: &'a [f64],
+    pub sem: &'a [f64],
+}
+
+/// Colours for series that colour-blind readers can tell apart [Okabe and
+/// Ito], then repeated.
+pub const SERIES_COLOURS: [Rgb; 7] = [
+    [0, 114, 178],
+    [230, 159, 0],
+    [0, 158, 115],
+    [213, 94, 0],
+    [204, 121, 167],
+    [86, 180, 233],
+    [0, 0, 0],
+];
 
 impl Canvas {
     /// Line `w` pixels wide, anti-aliased by covering it with discs.
@@ -445,7 +467,12 @@ impl Canvas {
 pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -> Result<()> {
     let (wd, ht, top, left, gap) = (640i64, 480i64, 110i64, 130i64, 140i64);
     let w = left + panels.len() as i64 * (wd + gap) - 60;
-    let h = top + ht + 110;
+    let rows = panels
+        .iter()
+        .map(|p| p.series.len().div_ceil(3))
+        .max()
+        .unwrap_or(0) as i64;
+    let h = top + ht + 110 + if rows > 0 { 10 + 32 * rows } else { 0 };
     let mut cv = Canvas::new(w as usize, h as usize)?;
     let fs = 22.0;
     for (pi, p) in panels.iter().enumerate() {
@@ -474,6 +501,9 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
             let mut vals: Vec<f64> = p.others.iter().flat_map(|o| o.iter().copied()).collect();
             vals.extend(p.mean.iter().zip(p.sem).flat_map(|(m, e)| [m - e, m + e]));
             vals.extend(p.fit.unwrap_or(&[]).iter().copied());
+            for sr in &p.series {
+                vals.extend(sr.mean.iter().zip(sr.sem).flat_map(|(m, e)| [m - e, m + e]));
+            }
             vals.push(0.0);
             lo = vals
                 .iter()
@@ -505,22 +535,36 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
             let x = xs(m).round() as i64;
             cv.rect(x - 1, y0 + 2, x + 2, y0 + ht - 2, RED);
         }
-        // Standard error band, column by column
-        for i in 1..p.hours.len() {
-            let (ta, tb) = (p.hours[i - 1], p.hours[i]);
-            let (ma, mb, ea, eb) = (p.mean[i - 1], p.mean[i], p.sem[i - 1], p.sem[i]);
-            if ![ta, tb, ma, mb, ea, eb].iter().all(|v| v.is_finite()) {
-                continue;
-            }
-            let (xa, xb) = (xs(ta), xs(tb));
-            for px in xa.round() as i64..xb.round() as i64 {
-                let t = ((px as f64 + 0.5 - xa) / (xb - xa)).clamp(0.0, 1.0);
-                let (m, e) = (ma + t * (mb - ma), ea + t * (eb - ea));
-                let (ya, yb) = (ys(m + e).round() as i64, ys(m - e).round() as i64);
-                for py in ya..=yb {
-                    cv.blend(px, py, BLUE, 0.18);
+        // Standard error bands, column by column
+        let band = |cv: &mut Canvas, mean: &[f64], sem: &[f64], c: Rgb, alpha: f32| {
+            for i in 1..p.hours.len().min(mean.len()) {
+                let (ta, tb) = (p.hours[i - 1], p.hours[i]);
+                let (ma, mb, ea, eb) = (mean[i - 1], mean[i], sem[i - 1], sem[i]);
+                if ![ta, tb, ma, mb, ea, eb].iter().all(|v| v.is_finite()) {
+                    continue;
+                }
+                let (xa, xb) = (xs(ta), xs(tb));
+                for px in xa.round() as i64..xb.round() as i64 {
+                    let t = ((px as f64 + 0.5 - xa) / (xb - xa)).clamp(0.0, 1.0);
+                    let (m, e) = (ma + t * (mb - ma), ea + t * (eb - ea));
+                    let (ya, yb) = (ys(m + e).round() as i64, ys(m - e).round() as i64);
+                    for py in ya..=yb {
+                        cv.blend(px, py, c, alpha);
+                    }
                 }
             }
+        };
+        if p.series.is_empty() {
+            band(&mut cv, p.mean, p.sem, BLUE, 0.18);
+        }
+        for (k, sr) in p.series.iter().enumerate() {
+            band(
+                &mut cv,
+                sr.mean,
+                sr.sem,
+                SERIES_COLOURS[k % SERIES_COLOURS.len()],
+                0.14,
+            );
         }
         // Lines: seedlings thin and grey, the mean thick and blue
         let draw = |cv: &mut Canvas, v: &[f64], wdt: f64, c: Rgb| {
@@ -534,9 +578,35 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
         for o in &p.others {
             draw(&mut cv, o, 1.5, [150, 150, 150]);
         }
-        draw(&mut cv, p.mean, 3.5, BLUE);
+        if p.series.is_empty() {
+            draw(&mut cv, p.mean, 3.5, BLUE);
+        }
+        for (k, sr) in p.series.iter().enumerate() {
+            draw(
+                &mut cv,
+                sr.mean,
+                3.5,
+                SERIES_COLOURS[k % SERIES_COLOURS.len()],
+            );
+        }
         if let Some(f) = p.fit {
             draw(&mut cv, f, 3.0, RED);
+        }
+        // Legend [below the chart, rows of up to three]
+        for (k, sr) in p.series.iter().enumerate() {
+            let c = SERIES_COLOURS[k % SERIES_COLOURS.len()];
+            let y = (y0 + ht + 100 + 32 * (k / 3) as i64) as f64;
+            let x = (x0 + (k % 3) as i64 * wd / 3) as f64;
+            cv.line((x, y), (x + 36.0, y), 4.0, c);
+            cv.text(
+                &sr.name,
+                (x + 46.0) as f32,
+                y as f32,
+                fs,
+                Align::Start,
+                Align::Middle,
+                false,
+            );
         }
         cv.frame(x0 - 2, y0 - 2, x0 + wd + 2, y0 + ht + 2, 2, BLACK);
 

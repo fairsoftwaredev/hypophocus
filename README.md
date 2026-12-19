@@ -11,8 +11,10 @@ numbers the seedlings, follows them through the frames and measures:
   each seedling: fast growers are compared over fewer hours and searched
   further, and its steadiness is judged relative to its speed, so slow and
   fast growers [e.g. long thin and short wide seedlings] work with the same
-  settings. Each midline ends at the root-shoot junction [the seed coat, or
-  where the line gets thinner], so only the hypocotyl is measured;
+  settings. Each midline starts below the cotyledons [where the stem,
+  otherwise about equally thick, widens quickly into them] and ends at the
+  root-shoot junction [the seed coat, or where the line gets thinner], so
+  only the hypocotyl is measured;
 - **tip angle and curvature** over time;
 - **fitted curves** for each seedling and each group of seedlings [e.g. a
   genotype]: HypoQuantyl's growth curve through the velocity, and a
@@ -57,8 +59,12 @@ ruler in the photos [the test series has none; 30 is an estimate].
 
 1. Run once with `select`, `exclude` and `groups` empty. `overview.png`
    shows the first and last frame with every seedling found and its
-   number: red is analysed, orange is left out automatically [the reason is
-   in `seedlings.csv`], grey is left out by `select` / `exclude`. A
+   number: red is analysed, orange has its growth [velocity, REGR] left out
+   automatically [the reason is in `seedlings.csv`, where its use is
+   "bending only"] but its tip angle and curvature are still analysed,
+   brown is a fragment [a line under half as long as the plate's typical
+   seedling], left out of everything, and grey is left out by `select` /
+   `exclude`. A
    seedling not found in that frame is drawn dashed, with its midline from
    the nearest frame it was found in, so every number shows in both.
 2. Then pick seedlings by number and run again:
@@ -98,7 +104,8 @@ row.
 Each analysed seedling gets both fits [`fits.csv`, and a figure per
 seedling in `fits/` to check them]. Each group gets a fit through its mean
 curve, and the mean and standard error of its seedlings' fits
-[`groups.csv`, `group_<name>.png`].
+[`groups.csv`, `group_<name>.png`], and all groups side by side in
+`groups_overlay.png`.
 
 Two things to know:
 
@@ -129,14 +136,17 @@ All are settings in `plate.toml`:
 | `detection.extend_apex` | false | follow faint, bent tops past the apex |
 | `detection.extend_threshold` | 0.7 | how faint the top may be [higher stops sooner] |
 | `detection.cut_root` | true | end each midline at the root-shoot junction [seed coat, or where the line gets thinner] |
+| `detection.cut_cotyledons` | true | start each midline below the cotyledons |
 | `tracking.max_shift_px` | 20 | largest move of a midline between frames |
 | `tracking.min_frames` | 0.5 | a seedling must be found in this fraction of the frames |
 | `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |
 
-A seedling is also left out automatically when it has too few frames, too
-few matched marks, no growth at the base, or an unsteady velocity.
+A seedling's growth [velocity, REGR] is left out automatically when it has
+too few frames, too few matched marks, no growth at the base, or an
+unsteady velocity. These concern only the growth measurement: its tip angle
+and curvature are still analysed.
 
 `extend_apex` is off because, on the test series, it often ran on into the
 cotyledons: tip angles and REGR got noisier. Strongly bent tops [~90°] are
@@ -179,6 +189,7 @@ and dot as decimal separator.
 | `groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits |
 | `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv` | per group: mean, sem, n and fit |
 | `group_<name>.png` | per group: velocity, REGR and tip angle with the fits |
+| `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, a colour per group |
 | `results.json` | the settings and every number above |
 | `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 

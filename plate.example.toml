@@ -38,6 +38,9 @@ extend_threshold = 0.7      # contrast the line past the apex needs [noise units
 # End each midline at the root-shoot junction [the seed coat, or where the
 # line gets thinner], so lengths, REGR and curvature cover the hypocotyl only.
 cut_root = true
+# Start each midline below the cotyledons, so the apex is the top of the
+# hypocotyl [distances, REGR and tip angles start there].
+cut_cotyledons = true
 
 [tracking]
 max_shift_px = 20.0         # largest distance between a seedling's midlines in two frames [pixels]
