@@ -1,0 +1,444 @@
+//! The photo in the middle: zoom, pan, arrow keys, the midlines and the
+//! cut points, which can be dragged.
+
+use crate::app::Experiment;
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use hypoquantyl::plate::cuts::End;
+
+/// Which part of the photo is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// Screen points per photo pixel
+    pub zoom: f32,
+    /// Photo pixel at the middle of the canvas
+    pub center: Pos2,
+}
+
+/// A cut point being dragged.
+#[derive(Clone, Copy, Debug)]
+pub struct Drag {
+    /// Index into cuts.seedlings
+    pub seedling: usize,
+    pub number: usize,
+    pub end: End,
+    /// Photo pixels
+    pub at: [f32; 2],
+}
+
+const RED: Color32 = Color32::from_rgb(235, 40, 40);
+const CYAN: Color32 = Color32::from_rgb(0, 220, 255);
+const YELLOW: Color32 = Color32::from_rgb(255, 230, 0);
+const GREY: Color32 = Color32::from_rgba_premultiplied(150, 150, 150, 150);
+/// How near the pointer must be to grab a cut point [screen points]
+const GRAB: f32 = 10.0;
+
+/// A cut point as drawn.
+struct Handle {
+    seedling: usize,
+    number: usize,
+    end: End,
+    at: Pos2,
+    corrected: bool,
+}
+
+pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
+    if e.frames.is_empty() {
+        ui.centered_and_justified(|ui| {
+            ui.label(
+                egui::RichText::new("Choose the folder with the photos in the sidebar.")
+                    .size(18.0)
+                    .color(Color32::from_gray(170)),
+            );
+        });
+        return;
+    }
+    let n = e.frames.len();
+    let tex = e.textures.map.get(&e.frame).map(|(t, s)| (t.id(), *s));
+
+    // Top bar: where we are, and the zoom
+    let bar = egui::Frame::NONE
+        .fill(Color32::from_gray(35))
+        .inner_margin(egui::Margin::symmetric(10, 6));
+    let mut fit = false;
+    let mut zoom_by = 1.0;
+    bar.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let seedling = e
+                .seedling
+                .and_then(|i| e.cuts.as_ref().map(|c| c.seedlings[i].number));
+            let mut parts = Vec::new();
+            if let Some(s) = seedling {
+                parts.push(format!("seedling {s}"));
+            }
+            parts.push(e.image_name().unwrap_or_default());
+            parts.push(format!("hour {}", hypoquantyl::plot::label(e.hours())));
+            parts.push(format!("photo {} of {n}", e.frame + 1));
+            ui.label(
+                egui::RichText::new(parts.join("  ·  "))
+                    .size(16.0)
+                    .strong()
+                    .color(Color32::WHITE),
+            );
+            if let (Some(i), Some(c)) = (e.seedling, &e.cuts) {
+                if c.seedlings[i]
+                    .frames
+                    .get(e.frame)
+                    .map_or(true, |f| f.is_none())
+                {
+                    ui.label(
+                        egui::RichText::new("(not found in this photo)")
+                            .color(Color32::from_gray(160)),
+                    );
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("Fit")
+                    .on_hover_text("Show the whole photo")
+                    .clicked()
+                {
+                    fit = true;
+                }
+                if ui.button("+").clicked() {
+                    zoom_by = 1.5;
+                }
+                if ui.button("−").clicked() {
+                    zoom_by = 1.0 / 1.5;
+                }
+                if let Some(v) = &e.view {
+                    ui.label(format!("{:.0} %", v.zoom * 100.0));
+                }
+            });
+        });
+    });
+
+    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    e.last_canvas = Some(rect);
+    let painter = ui.painter_at(rect);
+    let Some((tex_id, size)) = tex else {
+        let msg = match &e.photo_error {
+            Some(err) => format!("Could not load the photo: {err}"),
+            None => "Loading photo…".into(),
+        };
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            msg,
+            egui::FontId::proportional(18.0),
+            Color32::GRAY,
+        );
+        keys(ui, e, rect);
+        return;
+    };
+    let img = Vec2::new(size[0] as f32, size[1] as f32);
+    let fit_view = || View {
+        zoom: (rect.width() / img.x).min(rect.height() / img.y) * 0.98,
+        center: Pos2::new(img.x / 2.0, img.y / 2.0),
+    };
+    if e.view.is_none() || fit {
+        e.view = Some(fit_view());
+    }
+    let mut v = e.view.unwrap();
+    if zoom_by != 1.0 {
+        v.zoom = (v.zoom * zoom_by).clamp(0.02, 20.0);
+    }
+
+    // Scrolling moves, pinch or Ctrl/Cmd + scroll zooms around the pointer
+    if resp.hovered() {
+        let (scroll, zd, pointer) =
+            ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+        if zd != 1.0 {
+            if let Some(p) = pointer {
+                let before = to_img(&v, rect, p);
+                v.zoom = (v.zoom * zd).clamp(0.02, 20.0);
+                let after = to_img(&v, rect, p);
+                v.center += before - after;
+            }
+        } else if scroll != Vec2::ZERO {
+            v.center -= scroll / v.zoom;
+        }
+    }
+
+    // The seedlings in this photo, and their cut points
+    let mut handles: Vec<Handle> = Vec::new();
+    if let Some(cuts) = &e.cuts {
+        for (si, s) in cuts.seedlings.iter().enumerate() {
+            let Some(Some(fc)) = s.frames.get(e.frame) else {
+                continue;
+            };
+            if fc.uncut.len() < 2 {
+                continue;
+            }
+            for end in [End::Top, End::Bottom] {
+                let (cut, line_end) = match end {
+                    End::Top => (&fc.top, *fc.uncut.last().unwrap()),
+                    End::Bottom => (&fc.bottom, fc.uncut[0]),
+                };
+                let corr = e.correction_at(s.number, end);
+                let at = corr.or(cut.as_ref().map(|c| c.at)).unwrap_or(line_end);
+                handles.push(Handle {
+                    seedling: si,
+                    number: s.number,
+                    end,
+                    at: Pos2::new(at[0], at[1]),
+                    corrected: corr.is_some(),
+                });
+            }
+        }
+    }
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let near = |p: Pos2| -> Option<usize> {
+        handles
+            .iter()
+            .enumerate()
+            .map(|(k, h)| (k, to_screen(&v, rect, h.at).distance(p)))
+            .filter(|(_, d)| *d <= GRAB)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k)
+    };
+    let hovered = pointer.filter(|p| rect.contains(*p)).and_then(near);
+
+    // Dragging a cut point, or the photo
+    if resp.drag_started() {
+        if let Some(k) = resp.interact_pointer_pos().and_then(near) {
+            let h = &handles[k];
+            e.drag = Some(Drag {
+                seedling: h.seedling,
+                number: h.number,
+                end: h.end,
+                at: [h.at.x, h.at.y],
+            });
+            e.seedling = Some(h.seedling);
+        }
+    }
+    if resp.dragged() {
+        match &mut e.drag {
+            Some(d) => {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    let q = to_img(&v, rect, p);
+                    d.at = [q.x.clamp(0.0, img.x - 1.0), q.y.clamp(0.0, img.y - 1.0)];
+                }
+            }
+            None => v.center -= resp.drag_delta() / v.zoom,
+        }
+    }
+    if resp.drag_stopped() {
+        if let Some(d) = e.drag.take() {
+            e.correct(d.number, d.end, d.at);
+        }
+    }
+    // Undo a correction: right-click it, or point at it and press Delete
+    if let Some(k) = hovered {
+        let h = &handles[k];
+        let del =
+            ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace));
+        if h.corrected && (resp.secondary_clicked() || del) {
+            let (num, end) = (h.number, h.end);
+            e.uncorrect(num, end);
+        }
+    }
+    // A click on a midline picks that seedling
+    if resp.clicked() && hovered.is_none() {
+        if let (Some(p), Some(cuts)) = (resp.interact_pointer_pos(), &e.cuts) {
+            let q = to_img(&v, rect, p);
+            let best = cuts
+                .seedlings
+                .iter()
+                .enumerate()
+                .filter_map(|(si, s)| {
+                    let fc = s.frames.get(e.frame)?.as_ref()?;
+                    let d = fc
+                        .uncut
+                        .iter()
+                        .map(|a| (a[0] - q.x).hypot(a[1] - q.y))
+                        .fold(f32::INFINITY, f32::min);
+                    Some((si, d))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((si, d)) = best {
+                if d * v.zoom <= 15.0 {
+                    e.seedling = Some(si);
+                }
+            }
+        }
+    }
+    e.view = Some(v);
+    keys(ui, e, rect);
+    let v = e.view.unwrap();
+
+    // Drawing
+    let r = Rect::from_min_max(
+        to_screen(&v, rect, Pos2::ZERO),
+        to_screen(&v, rect, img.to_pos2()),
+    );
+    painter.image(
+        tex_id,
+        r,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    let Some(cuts) = &e.cuts else {
+        return;
+    };
+    let width = (v.zoom * 3.0).clamp(2.0, 4.0);
+    for (si, s) in cuts.seedlings.iter().enumerate() {
+        let Some(Some(fc)) = s.frames.get(e.frame) else {
+            continue;
+        };
+        if fc.uncut.len() < 2 {
+            continue;
+        }
+        let pts: Vec<Pos2> = fc
+            .uncut
+            .iter()
+            .map(|a| to_screen(&v, rect, Pos2::new(a[0], a[1])))
+            .collect();
+        if !rect.expand(200.0).intersects(Rect::from_points(&pts)) {
+            continue;
+        }
+        let selected = e.seedling == Some(si);
+        // The whole line thin, the part analysed red
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, GREY)));
+        let pos = |end: End| -> [f32; 2] {
+            if let Some(d) = e.drag.filter(|d| d.seedling == si && d.end == end) {
+                return d.at;
+            }
+            let h = handles
+                .iter()
+                .find(|h| h.seedling == si && h.end == end)
+                .unwrap();
+            [h.at.x, h.at.y]
+        };
+        let idx = |p: [f32; 2]| -> usize {
+            fc.uncut
+                .iter()
+                .enumerate()
+                .map(|(k, a)| (k, (a[0] - p[0]).hypot(a[1] - p[1])))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map_or(0, |x| x.0)
+        };
+        let (b, t) = (idx(pos(End::Bottom)), idx(pos(End::Top)));
+        if t > b + 1 {
+            let w = if selected { width + 2.0 } else { width };
+            painter.add(egui::Shape::line(pts[b..=t].to_vec(), Stroke::new(w, RED)));
+        }
+        // Number above the top
+        let top = pts[pts.len() - 1];
+        painter.text(
+            top + Vec2::new(6.0, -8.0),
+            egui::Align2::LEFT_BOTTOM,
+            s.number.to_string(),
+            egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
+            YELLOW,
+        );
+        // Cut points: white found automatically, cyan corrected
+        for end in [End::Top, End::Bottom] {
+            let cut = if end == End::Top { &fc.top } else { &fc.bottom };
+            let h = handles
+                .iter()
+                .find(|h| h.seedling == si && h.end == end)
+                .unwrap();
+            let dragging = e.drag.is_some_and(|d| d.seedling == si && d.end == end);
+            let at = to_screen(&v, rect, Pos2::new(pos(end)[0], pos(end)[1]));
+            let hot = hovered.is_some_and(|k| handles[k].seedling == si && handles[k].end == end);
+            if h.corrected || dragging {
+                if let Some(a) = cut.as_ref().and_then(|c| c.auto.or(Some(c.at))) {
+                    painter.circle_stroke(
+                        to_screen(&v, rect, Pos2::new(a[0], a[1])),
+                        5.0,
+                        Stroke::new(1.5, Color32::WHITE),
+                    );
+                }
+                painter.circle(
+                    at,
+                    if hot || dragging { 8.0 } else { 6.5 },
+                    CYAN,
+                    Stroke::new(1.5, Color32::BLACK),
+                );
+            } else if cut.is_some() {
+                painter.circle(
+                    at,
+                    if hot { 7.0 } else { 5.0 },
+                    Color32::WHITE,
+                    Stroke::new(1.5, Color32::BLACK),
+                );
+            } else {
+                painter.circle(
+                    at,
+                    if hot { 6.0 } else { 4.0 },
+                    Color32::from_gray(60),
+                    Stroke::new(1.5, Color32::from_gray(200)),
+                );
+            }
+        }
+    }
+    if hovered.is_some() || e.drag.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+}
+
+/// Left / right: photo [same view]; up / down: seedling [view moves to it].
+fn keys(ui: &egui::Ui, e: &mut Experiment, rect: Rect) {
+    if ui.ctx().egui_wants_keyboard_input() || e.drag.is_some() {
+        return;
+    }
+    let (l, r, u, d) = ui.input(|i| {
+        (
+            i.key_pressed(egui::Key::ArrowLeft),
+            i.key_pressed(egui::Key::ArrowRight),
+            i.key_pressed(egui::Key::ArrowUp),
+            i.key_pressed(egui::Key::ArrowDown),
+        )
+    });
+    let n = e.frames.len();
+    if l && e.frame > 0 {
+        e.frame -= 1;
+    }
+    if r && e.frame + 1 < n {
+        e.frame += 1;
+    }
+    if !(u || d) {
+        return;
+    }
+    let Some(cuts) = &e.cuts else { return };
+    let m = cuts.seedlings.len();
+    if m == 0 {
+        return;
+    }
+    let next = match e.seedling {
+        None => 0,
+        Some(i) if d => (i + 1) % m,
+        Some(i) => (i + m - 1) % m,
+    };
+    e.seedling = Some(next);
+    // Centre on it: in this photo, or the nearest photo it was found in
+    let s = &cuts.seedlings[next];
+    let found = (0..n).filter(|&f| s.frames.get(f).is_some_and(|x| x.is_some()));
+    if let Some(f) = found.min_by_key(|&f| f.abs_diff(e.frame)) {
+        let pts = &s.frames[f].as_ref().unwrap().uncut;
+        if let (Some(v), false) = (&mut e.view, pts.is_empty()) {
+            // The whole seedling when it fits, else its top [base to apex:
+            // the apex is the last point] a quarter down from the top
+            let b = Rect::from_points(
+                &pts.iter()
+                    .map(|p| Pos2::new(p[0], p[1]))
+                    .collect::<Vec<_>>(),
+            );
+            let seen = rect.size() / v.zoom;
+            v.center = if b.width() <= seen.x * 0.9 && b.height() <= seen.y * 0.9 {
+                b.center()
+            } else {
+                let top = pts[pts.len() - 1];
+                Pos2::new(top[0], top[1] + seen.y * 0.25)
+            };
+        }
+    }
+}
+
+pub fn to_screen(v: &View, rect: Rect, p: Pos2) -> Pos2 {
+    rect.center() + (p - v.center) * v.zoom
+}
+
+pub fn to_img(v: &View, rect: Rect, s: Pos2) -> Pos2 {
+    v.center + (s - rect.center()) / v.zoom
+}

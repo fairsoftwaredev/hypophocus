@@ -31,13 +31,40 @@ there, in Terminal]. Then, in the folder of this repository:
 cargo build --release
 ```
 
-The program is `target/release/hq`. To call it as `hq` from any folder:
+This builds two programs: `target/release/hq` [the command line] and
+`target/release/hq-gui` [the app, see below]. To call `hq` from any folder:
 
 ```bash
 cargo install --path .
 ```
 
-## Running
+## The app (hq-gui)
+
+Start it with `target/release/hq-gui` [double-click it in Finder, or type
+the path in Terminal].
+
+1. **Experiments** [top of the sidebar]: type a name and press *Create*.
+   Each experiment is a folder in `Documents/HypoQuantyl` [spaces become
+   `_`; only letters, digits, `_` and `-`], with its own `plate.toml` and
+   a `results` folder.
+2. **Choose photo folder…**, and set the scale [pixels per mm] and the
+   hours between photos. They are saved in the experiment's `plate.toml`
+   at once; its other settings [and comments] stay as they are.
+3. **Run analysis** [the blue button at the bottom]. *Output* opens the
+   results folder.
+4. **Correct the cut points**: drag a dot to where the hypocotyl really
+   starts [root-shoot junction] or ends [below the cotyledons]. White dots
+   were found automatically, cyan ones are yours. Right-click a cyan dot
+   [or point at it and press Delete] to undo it.
+   - ← → previous/next photo, at the same zoom and image area;
+   - ↑ ↓ previous/next seedling;
+   - scroll to move, pinch or Ctrl/⌘ + scroll to zoom; *Fit* shows the
+     whole plate.
+
+   Corrections are saved in `results/cut_corrections.json` as you go [see
+   below]; press *Run again* to use them.
+
+## Running from the command line
 
 ```bash
 hq init plate.toml      # a settings file with every setting and its default
@@ -94,8 +121,8 @@ white dot marks a cut point found automatically, and a cyan dot one
 corrected by hand, with a white ring where the automatic one was.
 `cuts.json` lists every cut point of every seedling and frame.
 
-Corrections go into `cut_corrections.json` in the output folder [a GUI to
-set them is planned; until then by hand]:
+Corrections go into `cut_corrections.json` in the output folder [set by
+`hq-gui`, or by hand]:
 
 ```json
 {

@@ -25,6 +25,11 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = { version = "0.8", features = ["preserve_order"] }
 weezl = "0.1"
 
+[workspace]
+members = [".", "gui"]
+# `cargo build --release` builds both hq and hq-gui
+default-members = [".", "gui"]
+
 [profile.release]
 opt-level = 3
 lto = "thin"

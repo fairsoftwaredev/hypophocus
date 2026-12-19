@@ -1,0 +1,185 @@
+//! Experiments: one folder each, with its own plate.toml, under one main
+//! folder [Documents/HypoQuantyl unless HQ_EXPERIMENTS names another].
+
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+use toml_edit::{DocumentMut, Item, Value};
+
+/// Name of the settings file in each experiment folder
+pub const SETTINGS: &str = "plate.toml";
+/// Results folder in each experiment folder [relative to plate.toml]
+const RESULTS: &str = "results";
+
+/// The folder that holds all experiments.
+pub fn base_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("HQ_EXPERIMENTS") {
+        return PathBuf::from(d);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join("Documents").join("HypoQuantyl")
+}
+
+/// A folder name from what the user typed: spaces become underscores;
+/// only letters, digits, - and _ are allowed.
+pub fn folder_name(typed: &str) -> std::result::Result<String, String> {
+    let joined = typed.split_whitespace().collect::<Vec<_>>().join("_");
+    if joined.is_empty() {
+        return Err("Please enter a name.".into());
+    }
+    if let Some(c) = joined
+        .chars()
+        .find(|c| !(c.is_ascii_alphanumeric() || *c == '_' || *c == '-'))
+    {
+        return Err(format!(
+            "'{c}' is not allowed: use letters [a-z, A-Z], digits, - and _ only."
+        ));
+    }
+    if joined.len() > 64 {
+        return Err("Please use at most 64 characters.".into());
+    }
+    Ok(joined)
+}
+
+/// The experiments in `base` [folders with a plate.toml], by name.
+pub fn list(base: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(base)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().join(SETTINGS).is_file())
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by_key(|s| s.to_lowercase());
+    v
+}
+
+/// Make a new experiment folder with a fresh plate.toml; returns its
+/// folder name.
+pub fn create(base: &Path, typed: &str) -> Result<String> {
+    let name = folder_name(typed).map_err(anyhow::Error::msg)?;
+    let dir = base.join(&name);
+    if dir.exists() {
+        bail!("An experiment or folder named {name} exists already.");
+    }
+    std::fs::create_dir_all(&dir)
+        .with_context(|| format!("could not make the folder {}", dir.display()))?;
+    let mut doc: DocumentMut = hypoquantyl::plate::TEMPLATE
+        .parse()
+        .context("the settings template is not valid TOML")?;
+    set(&mut doc, "data", "output", RESULTS);
+    std::fs::write(dir.join(SETTINGS), doc.to_string())
+        .with_context(|| format!("could not write {}", dir.join(SETTINGS).display()))?;
+    Ok(name)
+}
+
+/// The settings the window edits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Folder with the photos ["" : not chosen yet]
+    pub images: String,
+    pub extension: String,
+    pub pix_per_mm: f64,
+    pub hours_per_frame: f64,
+}
+
+pub fn read_settings(toml: &Path) -> Result<Settings> {
+    let doc = read(toml)?;
+    let s = |t: &str, k: &str| {
+        doc.get(t)
+            .and_then(|t| t.get(k))
+            .and_then(Item::as_str)
+            .map(str::to_string)
+    };
+    let f = |t: &str, k: &str| {
+        doc.get(t)
+            .and_then(|t| t.get(k))
+            .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+    };
+    Ok(Settings {
+        images: s("data", "images").unwrap_or_default(),
+        extension: s("data", "extension").unwrap_or_else(|| "tif".into()),
+        pix_per_mm: f("detection", "pix_per_mm").unwrap_or(30.0),
+        hours_per_frame: f("data", "hours_per_frame").unwrap_or(1.0),
+    })
+}
+
+/// Write the settings into plate.toml, keeping everything else in it
+/// [comments included].
+pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
+    let mut doc = read(toml)?;
+    set(&mut doc, "data", "images", st.images.as_str());
+    set(&mut doc, "data", "extension", st.extension.as_str());
+    set(&mut doc, "data", "hours_per_frame", st.hours_per_frame);
+    set(&mut doc, "detection", "pix_per_mm", st.pix_per_mm);
+    std::fs::write(toml, doc.to_string())
+        .with_context(|| format!("could not write {}", toml.display()))
+}
+
+fn read(toml: &Path) -> Result<DocumentMut> {
+    let s = std::fs::read_to_string(toml)
+        .with_context(|| format!("could not read {}", toml.display()))?;
+    s.parse::<DocumentMut>()
+        .with_context(|| format!("{} is not valid TOML", toml.display()))
+}
+
+/// Set `table.key`, keeping the comment after the old value.
+fn set(doc: &mut DocumentMut, table: &str, key: &str, v: impl Into<Value>) {
+    if doc.get(table).is_none() {
+        doc[table] = toml_edit::table();
+    }
+    let item = &mut doc[table][key];
+    let mut nv: Value = v.into();
+    if let Some(old) = item.as_value() {
+        *nv.decor_mut() = old.decor().clone();
+    }
+    *item = Item::Value(nv);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_names() {
+        assert_eq!(
+            folder_name("  Doro  phot1 run 2 ").unwrap(),
+            "Doro_phot1_run_2"
+        );
+        assert_eq!(folder_name("cry1-2024_03").unwrap(), "cry1-2024_03");
+        assert!(folder_name("   ").is_err());
+        assert!(folder_name("a/b").is_err());
+        assert!(folder_name("Sätze").is_err());
+    }
+
+    #[test]
+    fn create_and_edit_keeps_comments() {
+        let base = std::env::temp_dir().join(format!("hq-gui-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let name = create(&base, "my experiment").unwrap();
+        assert_eq!(name, "my_experiment");
+        assert_eq!(list(&base), vec!["my_experiment".to_string()]);
+        assert!(create(&base, "my experiment").is_err());
+        let toml = base.join(&name).join(SETTINGS);
+        let mut st = read_settings(&toml).unwrap();
+        assert_eq!(st.images, "");
+        st.images = "/data/plate 1".into();
+        st.pix_per_mm = 31.5;
+        st.hours_per_frame = 0.5;
+        write_settings(&toml, &st).unwrap();
+        assert_eq!(read_settings(&toml).unwrap(), st);
+        let text = std::fs::read_to_string(&toml).unwrap();
+        assert!(text.contains("# folder with the frames"));
+        assert!(text.contains("output = \"results\""));
+        // hq reads it, with the results in the experiment folder
+        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        assert_eq!(cfg.detection.pix_per_mm, 31.5);
+        assert!(cfg
+            .result_dir()
+            .starts_with(base.join(&name).join("results")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+}

@@ -1,0 +1,6 @@
+//! The window for hq [see main.rs]; a library too, for the screenshot tests.
+
+pub mod app;
+pub mod data;
+pub mod experiments;
+pub mod viewer;

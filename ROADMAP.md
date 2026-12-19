@@ -1,8 +1,25 @@
 # Planned work
 
-Ideas agreed on for later. Nothing here is built yet.
+Ideas agreed on for later, and what is built of them so far.
 
 ## GUI for checking and correcting a run
+
+**First version built** [`hq-gui`, in `gui/`; `cargo build --release`
+builds it with `hq`]:
+- An *Experiments* list: a new experiment gets its own folder [name with
+  spaces as `_`] with a `plate.toml` and a `results` folder. The user then
+  chooses the photo folder, the scale and the hours between photos
+  [saved to `plate.toml`, comments kept].
+- The photo viewer with cut correction, arrow-key browsing, and the
+  seedling number, photo name and hour always shown [all as described
+  below].
+- *Run analysis* pinned at the bottom of the sidebar as the main button,
+  with *Output* [opens the results folder] next to it. A notice says when
+  the corrections have changed since the last run.
+
+**Next:** the sidebar for groups and include/exclude, with the group
+colours [below]. **Later:** a ready-made Mac app to download, so nobody
+has to install Rust or type commands.
 
 After a run, the user opens the result in a GUI, corrects it by hand, and
 `hq plate` re-runs the analysis with those corrections. Everything the GUI
