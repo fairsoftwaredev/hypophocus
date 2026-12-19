@@ -4,6 +4,7 @@
 //! the photo folder's results> HQ_SHOT_OUT=<folder for the PNGs>
 //! cargo test -p hq-gui --release --test screens -- --ignored --nocapture
 
+use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use hq_gui::app::App;
 use hq_gui::experiments;
@@ -191,6 +192,11 @@ fn screenshots() {
         .correction_at(25, End::Top)
         .is_none());
     save(&mut h, &out, "4c_correction_removed.png");
+
+    // The help in the sidebar, opened
+    h.get_by_label("How to correct").click();
+    h.run_steps(3);
+    save(&mut h, &out, "4d_how_to_correct.png");
 
     // 5. The photo before, same view [left arrow]
     h.key_press(egui::Key::ArrowLeft);

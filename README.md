@@ -62,7 +62,7 @@ the path in Terminal].
      whole plate.
 
    Corrections are saved in `results/cut_corrections.json` as you go [see
-   below]; press *Run again* to use them.
+   below]; press *Re-run analysis* to use them.
 
 ## Running from the command line
 

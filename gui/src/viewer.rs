@@ -74,7 +74,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             parts.push(format!("hour {}", hypoquantyl::plot::label(e.hours())));
             parts.push(format!("photo {} of {n}", e.frame + 1));
             ui.label(
-                egui::RichText::new(parts.join("  ·  "))
+                egui::RichText::new(parts.join("   |   "))
                     .size(16.0)
                     .strong()
                     .color(Color32::WHITE),
@@ -102,7 +102,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 if ui.button("+").clicked() {
                     zoom_by = 1.5;
                 }
-                if ui.button("−").clicked() {
+                if ui.button("-").clicked() {
                     zoom_by = 1.0 / 1.5;
                 }
                 if let Some(v) = &e.view {
@@ -118,7 +118,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     let Some((tex_id, size)) = tex else {
         let msg = match &e.photo_error {
             Some(err) => format!("Could not load the photo: {err}"),
-            None => "Loading photo…".into(),
+            None => "Loading photo...".into(),
         };
         painter.text(
             rect.center(),

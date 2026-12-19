@@ -224,7 +224,7 @@ impl Experiment {
         let toml = self.toml.clone();
         let ctx = ctx.clone();
         self.log.clear();
-        self.log.push("Analysis started…".into());
+        self.log.push("Analysis started...".into());
         std::thread::spawn(move || {
             let tx = std::sync::Mutex::new(tx);
             let send = |m: RunMsg| {
@@ -433,7 +433,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.add(egui::Label::new(egui::RichText::new(&e.settings.images).small()).wrap());
     }
     if ui
-        .add_enabled(!e.running(), egui::Button::new("Choose photo folder…"))
+        .add_enabled(!e.running(), egui::Button::new("Choose photo folder..."))
         .clicked()
     {
         if let Some(dir) = rfd::FileDialog::new()
@@ -534,7 +534,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
             if ui
                 .add_enabled(
                     !e.corrections.corrections.is_empty(),
-                    egui::Button::new("Clear all…"),
+                    egui::Button::new("Clear all..."),
                 )
                 .clicked()
             {
@@ -560,13 +560,14 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.add_space(4.0);
         ui.collapsing("How to correct", |ui| {
             ui.small(
-                "• Drag a dot to where the hypocotyl really starts or ends.\n\
-                 • Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
-                 • White: found automatically. Cyan: corrected by you.\n\
-                 • Right-click a cyan dot, or point at it and press Delete, to undo.\n\
-                 • ← → change the photo, ↑ ↓ the seedling.\n\
-                 • Scroll to move, pinch or Ctrl/⌘ + scroll to zoom.\n\
-                 • Then press \"Run again\" at the bottom.",
+                "- Drag a dot to where the hypocotyl really starts or ends.\n\
+                 - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
+                 - White: found automatically. Cyan: corrected by you.\n\
+                 - Right-click a cyan dot, or point at it and press Delete, to undo.\n\
+                 - Left/right arrow keys: previous/next photo.\n\
+                 - Up/down arrow keys: previous/next seedling.\n\
+                 - Scroll to move, pinch or Ctrl/Cmd + scroll to zoom.\n\
+                 - Then press \"Re-run analysis\" at the bottom.",
             );
         });
     }
@@ -593,7 +594,7 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     if e.running() {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Analysing… this takes a minute or two.");
+            ui.label("Analysing... this takes a minute or two.");
         });
     } else if e.unanalysed {
         ui.colored_label(
@@ -608,11 +609,11 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     ui.add_space(4.0);
     let can_run = !e.frames.is_empty() && !e.running();
     let label = if e.running() {
-        "Analysing…"
+        "Analysing..."
     } else if e.cuts.is_none() {
-        "Run analysis     "
+        "Run analysis"
     } else {
-        "Run again     "
+        "Re-run analysis"
     };
     let height = 40.0;
     ui.horizontal(|ui| {
@@ -643,24 +644,6 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
         })
         .min_size(egui::vec2(ui.available_width(), height));
         let r = ui.add_enabled(can_run, run);
-        if !e.running() {
-            // A play triangle at the right end of the button
-            let c = egui::pos2(r.rect.right() - 24.0, r.rect.center().y);
-            let colour = if can_run {
-                egui::Color32::WHITE
-            } else {
-                egui::Color32::from_gray(140)
-            };
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    c + egui::vec2(-6.0, -8.0),
-                    c + egui::vec2(8.0, 0.0),
-                    c + egui::vec2(-6.0, 8.0),
-                ],
-                colour,
-                egui::Stroke::NONE,
-            ));
-        }
         if r.clicked() {
             e.start_run(ctx);
         }
