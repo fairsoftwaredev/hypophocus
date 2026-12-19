@@ -34,6 +34,7 @@ fn seedling_frame(
     c: &Clip,
     f: usize,
     title: &str,
+    fit: &str,
     swatch: Option<[u8; 3]>,
     midlines: bool,
 ) -> Result<Rgb> {
@@ -67,17 +68,59 @@ fn seedling_frame(
         None => {}
     }
     if !title.is_empty() {
-        let x = match swatch {
-            Some(sc) => {
-                square(&mut pic, 6, 7, 14, sc);
-                26.0
-            }
-            None => 6.0,
-        };
-        pic.label(title, x, 4.0, 18.0, YELLOW);
+        heading(&mut pic, title, fit, swatch, 18.0, YELLOW);
     }
     let (w, h) = pic.size();
     Ok((w, h, pic.pixels().to_vec()))
+}
+
+/// Smallest text of a heading before it goes on two lines.
+const MIN_TEXT: f32 = 12.0;
+
+/// `text` at the top left, after a square of colour `swatch` as high as
+/// the letters with their rim. Smaller where the picture is narrow [down
+/// to MIN_TEXT], and then on two lines, split at the last double space
+/// [e.g. "14" and "hour 14"]; sized for `fit` [the longest of the
+/// headings of a GIF, so that they all look the same]. The height it
+/// takes [to its rim's bottom].
+fn heading(
+    pic: &mut Picture,
+    text: &str,
+    fit: &str,
+    swatch: Option<[u8; 3]>,
+    size: f32,
+    c: [u8; 3],
+) -> usize {
+    const TOP: f64 = 4.0;
+    let w = pic.size().0 as f64;
+    let room = |pic: &Picture, size: f32| {
+        let x = match swatch {
+            Some(_) => 6.0 + pic.cap_height(size).round() + 4.0 + 8.0,
+            None => 6.0,
+        };
+        (x, w - x - 4.0)
+    };
+    let mut size = size;
+    while size > MIN_TEXT && pic.text_width(fit, size) > room(pic, size).1 {
+        size -= 1.0;
+    }
+    let lines: Vec<&str> = match text.rsplit_once("  ") {
+        Some((a, b)) if pic.text_width(fit, size) > room(pic, size).1 => {
+            vec![a.trim(), b.trim()]
+        }
+        _ => vec![text],
+    };
+    let cap = pic.cap_height(size);
+    let (x, _) = room(pic, size);
+    if let Some(sc) = swatch {
+        // Over the letters and their rim of 2 pixels
+        let side = cap.round() as usize + 4;
+        square(pic, 6, (TOP - 2.0) as usize, side, sc);
+    }
+    for (i, l) in lines.iter().enumerate() {
+        pic.label(l, x, TOP + i as f64 * (cap + 8.0), size, c);
+    }
+    (TOP + lines.len() as f64 * (cap + 8.0) - 6.0).ceil() as usize
 }
 
 /// A square of colour `c` with a white rim [seen on black too].
@@ -214,6 +257,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
         let c = r.clips[k].as_ref().unwrap();
         let n = r.tracks[k].number;
         let swatch = cfg.groups.of(n).map(|g| cfg.group_colour(g));
+        let fit = format!("{n}  hour {}", hour(nf - 1));
         let frames = (0..nf)
             .map(|f| {
                 let title = if labels {
@@ -221,7 +265,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 } else {
                     String::new()
                 };
-                seedling_frame(r, k, c, f, &title, swatch, midlines)
+                seedling_frame(r, k, c, f, &title, &fit, swatch, midlines)
             })
             .collect::<Result<Vec<_>>>()?;
         save_gif(
@@ -242,7 +286,6 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
             continue;
         }
         let gap = 4;
-        let head = if labels { 28 } else { 0 };
         let cw = ks
             .iter()
             .map(|&k| r.clips[k].as_ref().unwrap().w)
@@ -255,10 +298,26 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
             .unwrap();
         let cols = ks.len().min(PER_ROW);
         let rows = ks.len().div_ceil(PER_ROW);
-        let (w, h) = (
-            cols * cw + (cols - 1) * gap,
-            head + rows * ch + (rows - 1) * gap,
-        );
+        let w = cols * cw + (cols - 1) * gap;
+        // The group's name and hour on top: as high as it takes with the
+        // longest hour [the last], at least 28
+        let header = |f: usize| format!("{name}   hour {}", hour(f));
+        let head = if labels {
+            let mut probe = Picture::new(w, 120)?;
+            heading(
+                &mut probe,
+                &header(nf - 1),
+                &header(nf - 1),
+                Some(gc),
+                20.0,
+                WHITE,
+            )
+            .max(24)
+                + 4
+        } else {
+            0
+        };
+        let h = head + rows * ch + (rows - 1) * gap;
         let k_shrink = h.div_ceil(GROUP_HEIGHT);
         let frames = (0..nf)
             .into_par_iter()
@@ -271,7 +330,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                     } else {
                         String::new()
                     };
-                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, None, midlines)?;
+                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, &title, None, midlines)?;
                     let x0 = (i % PER_ROW) * (cw + gap) + (cw - tw) / 2;
                     let y0 = head + (i / PER_ROW) * (ch + gap) + (ch - th) / 2;
                     for y in 0..th {
@@ -281,14 +340,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 }
                 if labels {
                     let mut pic = Picture::new(w, head)?;
-                    square(&mut pic, 6, 5, 18, gc);
-                    pic.label(
-                        &format!("{name}   hour {}", hour(f)),
-                        32.0,
-                        4.0,
-                        20.0,
-                        WHITE,
-                    );
+                    heading(&mut pic, &header(f), &header(nf - 1), Some(gc), 20.0, WHITE);
                     px[..w * head].copy_from_slice(pic.pixels());
                 }
                 Ok(shrink((w, h, px), k_shrink))
@@ -340,5 +392,28 @@ mod tests {
         assert_eq!((w, h), (2, 1));
         assert_eq!(px[0], [150, 0, 0]);
         assert_eq!(file_part("Col 0/a"), "Col_0_a");
+    }
+
+    #[test]
+    fn headings_fit_narrow_clips() {
+        let t = "14  hour 23";
+        // Wide: one line, the square as high as the letters with their rim
+        let mut pic = Picture::new(300, 60).unwrap();
+        let one = heading(&mut pic, t, t, Some([0, 158, 115]), 18.0, YELLOW);
+        let cap = pic.cap_height(18.0);
+        let px = pic.pixels();
+        let green: Vec<usize> = (0..60)
+            .filter(|&y| px[y * 300 + 10] == [0, 158, 115])
+            .collect();
+        let (top, bottom) = (green[0] as f64 - 1.0, *green.last().unwrap() as f64 + 2.0);
+        assert!((top - 2.0).abs() < 1.0 && (bottom - (4.0 + cap + 2.0)).abs() <= 1.5);
+        // Narrower: smaller; too narrow for that: two lines, nothing cut
+        let mut pic = Picture::new(110, 60).unwrap();
+        let smaller = heading(&mut pic, t, t, Some([0, 158, 115]), 18.0, YELLOW);
+        assert!(smaller < one, "one line, smaller: {smaller} {one}");
+        let mut pic = Picture::new(60, 60).unwrap();
+        let two = heading(&mut pic, t, t, Some([0, 158, 115]), 18.0, YELLOW);
+        assert!(two > one + 8, "{one} {two}");
+        assert!(pic.text_width("hour 23", MIN_TEXT) <= 60.0 - 6.0 - 4.0);
     }
 }

@@ -720,6 +720,17 @@ impl Picture {
         }
     }
 
+    /// Width of `s` written at `size`.
+    pub fn text_width(&self, s: &str, size: f32) -> f64 {
+        self.cv.text_width(s, size) as f64
+    }
+
+    /// Height of capitals [and digits] written at `size`: a label at y
+    /// covers y to y + this [its dark rim 2 more each side].
+    pub fn cap_height(&self, size: f32) -> f64 {
+        (self.cv.font.as_scaled(PxScale::from(size)).ascent() * 0.72) as f64
+    }
+
     /// Filled rectangle.
     pub fn rect(&mut self, x0: usize, y0: usize, w: usize, h: usize, c: [u8; 3]) {
         for y in y0..y0 + h {
