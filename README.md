@@ -232,7 +232,7 @@ and dot as decimal separator.
 | `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, a colour per group |
 | `results.json` | the settings and every number above |
 | `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
-| `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is |
+| `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
 | `cut_corrections.json` | your corrections [never written by `hq run`; see above] |
 
 ## Development

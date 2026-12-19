@@ -67,8 +67,8 @@ Done as the first step: every run writes the cut points to `cuts.json`
 `cut_corrections.json`, which it never overwrites; `hq clear-cuts` deletes
 all of them, those of one photo, or a single one. The GUI edits that file
 and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hq run`.
-For dragging a point past the current cut, the GUI will also need each
-frame's whole detected midline (before cutting), which no file holds yet.
+`cuts.json` also holds each frame's whole detected midline before cutting,
+so the GUI can show where a point can be dragged to.
 
 ## Other open items
 

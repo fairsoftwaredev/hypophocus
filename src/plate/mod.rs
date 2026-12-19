@@ -409,6 +409,9 @@ pub struct PlateResult {
     /// 8-bit previews at half size [frame index, width, height, pixels]
     pub previews: Vec<(usize, usize, usize, Vec<u8>)>,
     pub fits: Fits,
+    /// Each seedling's midline per frame before it was cut [apex first,
+    /// row, col; None where not found]
+    pub uncut: Vec<Vec<Option<Vec<[f64; 2]>>>>,
 }
 
 /// Fitted curves.
@@ -608,6 +611,15 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
     }
     let manual = |number: usize, f: usize, end: cuts::End| corr.get(&names[f], number, end);
     let mut skipped = Vec::new();
+    let uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
+        .iter()
+        .map(|t| {
+            t.frames
+                .iter()
+                .map(|d| d.as_ref().map(|d| d.path.clone()))
+                .collect()
+        })
+        .collect();
     track::cut_at_junctions(&mut tracks, p.pix_per_mm, p.cut_root, &manual, &mut skipped);
     track::cut_at_cotyledons(
         &mut tracks,
@@ -848,6 +860,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         bending,
         counts,
         previews,
+        uncut,
     })
 }
 

@@ -547,35 +547,40 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
             "auto": c.auto.map_or(Value::Null, xy),
         }),
     };
-    let seedlings: Vec<Value> = r
-        .tracks
-        .iter()
-        .map(|t| {
-            let frames: Vec<Value> = t
-                .frames
-                .iter()
-                .zip(&r.frames)
-                .map(|(d, f)| match d {
-                    None => Value::Null,
-                    Some(d) => json!({
-                        "image": frame_name(f),
-                        "top": point(&d.top_cut),
-                        "bottom": point(&d.bottom_cut),
+    // Readable layout: a line per frame
+    let mut s = String::from("{\n");
+    let head = json!({
+        "version": 1,
+        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto or corrected [from cut_corrections.json]; auto: where the automatic detection would have cut. uncut: the whole detected midline before cutting [x, y, base to apex]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+        "corrections_file": super::cuts::CORRECTIONS,
+    });
+    for (k, v) in head.as_object().unwrap() {
+        writeln!(s, "  {}: {},", serde_json::to_string(k)?, v).unwrap();
+    }
+    s.push_str("  \"seedlings\": [\n");
+    for (i, t) in r.tracks.iter().enumerate() {
+        writeln!(s, "    {{\"seedling\": {}, \"frames\": [", t.number).unwrap();
+        let nf = t.frames.len();
+        for (f, (d, name)) in t.frames.iter().zip(&r.frames).enumerate() {
+            let v = match d {
+                None => Value::Null,
+                Some(d) => json!({
+                    "image": frame_name(name),
+                    "top": point(&d.top_cut),
+                    "bottom": point(&d.bottom_cut),
+                    "uncut": r.uncut[i][f].as_ref().map_or(Vec::new(), |p| {
+                        p.iter().rev().map(|q| [r1(q[1]), r1(q[0])]).collect::<Vec<_>>()
                     }),
-                })
-                .collect();
-            json!({ "seedling": t.number, "frames": frames })
-        })
-        .collect();
-    write(
-        &dir.join(super::cuts::CUTS),
-        &serde_json::to_string_pretty(&json!({
-            "version": 1,
-            "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [or seedling not found in that frame]. source: auto or corrected [from cut_corrections.json]; auto: where the automatic detection would have cut. Written by every run; corrections go into cut_corrections.json, which runs only read.",
-            "corrections_file": super::cuts::CORRECTIONS,
-            "seedlings": seedlings,
-        }))?,
-    )
+                }),
+            };
+            let sep = if f + 1 < nf { "," } else { "" };
+            writeln!(s, "      {v}{sep}").unwrap();
+        }
+        let sep = if i + 1 < r.tracks.len() { "," } else { "" };
+        writeln!(s, "    ]}}{sep}").unwrap();
+    }
+    s.push_str("  ]\n}\n");
+    write(&dir.join(super::cuts::CUTS), &s)
 }
 
 /// A map: a row per distance from the apex, a column per time [hours].
