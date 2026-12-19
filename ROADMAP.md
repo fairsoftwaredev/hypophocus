@@ -30,6 +30,16 @@ The GUI should let the user:
   Today this is `select` and `exclude` in `plate.toml`.
 - **Build groups** in the same sidebar: put seedlings into named groups,
   e.g. one per genotype. Today this is `[groups]` in `plate.toml`.
+- **Sidebar, first draft: plain input fields.**
+  - Per group, one field for the name and one for the seedling numbers,
+    separated by commas, e.g. `1,4,5,23 ,26`. Spaces are ignored.
+  - A number entered twice is counted once, and the user is told about the
+    duplicate.
+  - A seedling belongs to at most one group.
+  - The sidebar does not list the seedlings. The user reads the numbers
+    off the image, where every seedling is labelled.
+  - Selecting seedlings by clicking in the image is not part of the first
+    draft.
 - **Colour the seedlings by group,** so each group is easy to follow. The
   colours are the same as in the plots (`groups_overlay.png`), so a group
   looks the same in the GUI and in the graphs.
