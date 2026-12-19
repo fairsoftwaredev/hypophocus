@@ -146,17 +146,23 @@ Corrections go into `cut_corrections.json` in the output folder [set by
   at its point nearest to `x`, `y`. Corrections apply even with
   `cut_root` / `cut_cotyledons` off.
 - **Carried over to the neighbouring photos** [`carry_corrections`, on by
-  default]: from each correction `hq` follows the point photo by photo,
-  forwards and backwards, and cuts there too, until a photo where the
-  automatic cut is within 1 mm of it again [from there the automatic cut
-  is right], a photo with its own correction, or a photo where the stem
-  can't be followed to it. In each photo the point moves onto that
-  photo's midline when it is within 1 mm; otherwise the line is re-traced
-  to it, starting where the stem starts on the way [so going back in time
-  the point shrinks back with the seedling]. `cuts.json` marks these
-  points `carried`, with the photo they come `from`. A photo reached from
-  two corrections takes the nearer one. Where a carried point is wrong,
-  correct it in that photo: that correction is then carried on instead.
+  default]: `hq` follows each corrected point photo by photo. In each
+  photo the point moves onto that photo's midline when it is within 1 mm;
+  otherwise the line is re-traced to it, starting where the stem starts
+  on the way [so going back in time the point shrinks back with the
+  seedling]. Following stops where the seedling wasn't found or no stem
+  leads to the point.
+  - Before a seedling's first and after its last correction [per end],
+    the point is followed outwards until a photo where the automatic cut
+    is within 1 mm of it again: from there the automatic cut is right.
+  - Between two corrections every photo gets a point, mixed from the
+    point followed forwards from the earlier correction and the one
+    followed back from the later one, by how near the photo is to each
+    [a quarter of the way: 3/4 of the earlier one]. So the cut moves
+    smoothly from one correction to the other.
+  - `cuts.json` marks these points `carried`, with the [nearer] photo they
+    come `from`. Where one is wrong, correct it in that photo: that
+    correction is then used instead.
 - A point 1 to 5 mm off the detected midline [e.g. where the line stopped
   at a bend but the stem goes on to the cotyledons] re-traces the line:
   `hq` follows the stem from the point to the line, through bright and

@@ -27,7 +27,7 @@ pub const CORRECTIONS: &str = "cut_corrections.json";
 pub const CUTS: &str = "cuts.json";
 
 /// Which end of the midline a cut is at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum End {
     /// Below the cotyledons
@@ -447,27 +447,33 @@ fn resample(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
 pub struct Carried {
     /// Where to cut [row, col]
     pub at: [f64; 2],
-    /// The frame of the correction it comes from
+    /// The frame of the correction it comes from [between two corrections:
+    /// the nearer one, the earlier when both are as near]
     pub from: usize,
 }
 
 /// Carry corrections over to the neighbouring photos of their seedling.
 ///
-/// From each correction [seedling number, frame, end, point as row, col]
-/// the point is followed photo by photo, forwards and backwards: in each
-/// next photo it moves to the nearest point of that photo's midline when
-/// that is within 1 mm; else, up to `RETRACE_MM` away, `off_line` says
-/// where it goes [where the stem starts on the way to the line, see
-/// retrace_supported] or that it can't be carried. Carrying stops
-/// - where the automatic cut [`auto`] comes within 1 mm of the carried
-///   point: from there the automatic cut is right again;
-/// - at a photo with its own correction for that seedling and end;
-/// - where the seedling was not found, or the point is more than
-///   `RETRACE_MM` from the midline or can't be re-traced to.
+/// A point is followed photo by photo from a correction [seedling number,
+/// frame, end, point as row, col]: in each next photo it moves to the
+/// nearest point of that photo's midline when that is within 1 mm; else,
+/// up to `RETRACE_MM` away, `off_line` says where it goes [where the stem
+/// starts on the way to the line, see retrace_supported] or that it
+/// can't be followed. Following stops where the seedling was not found
+/// or the point can't be followed.
 ///
-/// A photo reached from two corrections takes the nearer one [the earlier
-/// one when both are as near]. `paths[number - 1][f]` is the midline of
-/// seedling `number` in frame `f` [row, col, apex first], before cutting.
+/// - Before the first and after the last correction of a seedling's end,
+///   the point is followed from that correction outwards until the
+///   automatic cut [`auto`] comes within 1 mm of it: from there the
+///   automatic cut is right again.
+/// - Between two corrections every photo gets a point: the one followed
+///   forwards from the earlier correction and the one followed back from
+///   the later one, mixed by how near the photo is to each [at a quarter
+///   of the way, 3/4 of the earlier one], then put onto that photo's stem
+///   the same way. Where only one of them could be followed, that one.
+///
+/// `paths[number - 1][f]` is the midline of seedling `number` in frame
+/// `f` [row, col, apex first], before cutting.
 pub fn carry(
     paths: &[Vec<Option<&[[f64; 2]]>>],
     corrections: &[(usize, usize, End, [f64; 2])],
@@ -475,49 +481,81 @@ pub fn carry(
     off_line: &dyn Fn(usize, usize, End, [f64; 2]) -> Option<[f64; 2]>,
     ppm: f64,
 ) -> std::collections::HashMap<(usize, usize, End), Carried> {
-    let mut out: std::collections::HashMap<(usize, usize, End), Carried> = Default::default();
-    let own: std::collections::HashSet<(usize, usize, End)> =
-        corrections.iter().map(|c| (c.0, c.1, c.2)).collect();
+    use std::collections::{BTreeMap, HashMap};
     let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-    for &(number, f0, end, p) in corrections {
+    // Where a point near q goes in frame f, or None
+    let place = |number: usize, f: usize, end: End, q: [f64; 2]| -> Option<[f64; 2]> {
+        let path = paths.get(number.wrapping_sub(1))?.get(f)?.as_ref()?;
+        match nearest(path, q, 0)? {
+            (i, d) if d <= ppm => Some(path[i]),
+            (_, d) if d <= RETRACE_MM * ppm => off_line(number, f, end, q),
+            _ => None,
+        }
+    };
+    // The points followed from frame f0 [point p] towards `to` [exclusive],
+    // stopping where the automatic cut agrees when `until_auto`
+    let follow = |number: usize, end: End, f0: usize, p: [f64; 2], to: isize, until_auto: bool| {
+        let mut out: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        let step: isize = if to > f0 as isize { 1 } else { -1 };
+        let mut q = p;
+        let mut f = f0 as isize + step;
+        while f != to {
+            let fu = f as usize;
+            let Some(at) = place(number, fu, end, q) else {
+                break;
+            };
+            if until_auto && auto(number, fu, end).is_some_and(|a| dist(a, at) <= ppm) {
+                break;
+            }
+            out.insert(fu, at);
+            q = at;
+            f += step;
+        }
+        out
+    };
+    // The corrections of each seedling's end, in frame order
+    let mut groups: BTreeMap<(usize, End), BTreeMap<usize, [f64; 2]>> = BTreeMap::new();
+    for &(number, f, end, p) in corrections {
+        groups.entry((number, end)).or_default().insert(f, p);
+    }
+    let mut out: HashMap<(usize, usize, End), Carried> = HashMap::new();
+    for (&(number, end), own) in &groups {
         let Some(frames) = paths.get(number.wrapping_sub(1)) else {
             continue;
         };
-        for step in [1isize, -1] {
-            let mut q = p;
-            let mut f = f0 as isize + step;
-            while f >= 0 && (f as usize) < frames.len() {
-                let fu = f as usize;
-                if own.contains(&(number, fu, end)) {
-                    break;
-                }
-                let Some(Some(path)) = frames.get(fu) else {
-                    break;
-                };
-                let at = match nearest(path, q, 0) {
-                    Some((i, d)) if d <= ppm => path[i],
-                    Some((_, d)) if d <= RETRACE_MM * ppm => match off_line(number, fu, end, q) {
-                        Some(at) => at,
-                        None => break,
-                    },
-                    _ => break,
-                };
-                if auto(number, fu, end).is_some_and(|a| dist(a, at) <= ppm) {
-                    break;
-                }
-                let key = (number, fu, end);
-                let nearer = match out.get(&key) {
-                    None => true,
-                    Some(c) => {
-                        let (old, new) = (c.from.abs_diff(fu), f0.abs_diff(fu));
-                        new < old || (new == old && f0 < c.from)
+        let nf = frames.len() as isize;
+        let own: Vec<(usize, [f64; 2])> = own.iter().map(|(&f, &p)| (f, p)).collect();
+        // Before the first, after the last
+        let (f_first, p_first) = own[0];
+        for (f, at) in follow(number, end, f_first, p_first, -1, true) {
+            out.insert((number, f, end), Carried { at, from: f_first });
+        }
+        let (f_last, p_last) = own[own.len() - 1];
+        for (f, at) in follow(number, end, f_last, p_last, nf, true) {
+            out.insert((number, f, end), Carried { at, from: f_last });
+        }
+        // Between two
+        for pair in own.windows(2) {
+            let ((f1, p1), (f2, p2)) = (pair[0], pair[1]);
+            if f2 <= f1 + 1 {
+                continue;
+            }
+            let fwd = follow(number, end, f1, p1, f2 as isize, false);
+            let back = follow(number, end, f2, p2, f1 as isize, false);
+            for f in f1 + 1..f2 {
+                let w = (f - f1) as f64 / (f2 - f1) as f64;
+                let from = if w <= 0.5 { f1 } else { f2 };
+                let at = match (fwd.get(&f), back.get(&f)) {
+                    (Some(&a), Some(&b)) => {
+                        let mix = [a[0] + w * (b[0] - a[0]), a[1] + w * (b[1] - a[1])];
+                        let nearer = if w <= 0.5 { a } else { b };
+                        place(number, f, end, mix).unwrap_or(nearer)
                     }
+                    (Some(&a), None) => a,
+                    (None, Some(&b)) => b,
+                    (None, None) => continue,
                 };
-                if nearer {
-                    out.insert(key, Carried { at, from: f0 });
-                }
-                q = at;
-                f += step;
+                out.insert((number, f, end), Carried { at, from });
             }
         }
     }
@@ -577,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn carry_stops_at_own_corrections_and_takes_the_nearer_one() {
+    fn carry_interpolates_between_two_corrections() {
         let line: Vec<[f64; 2]> = (0..100).map(|r| [r as f64, 50.0]).collect();
         let paths = vec![vec![Some(line.as_slice()); 10]];
         let never = |_: usize, _: usize, _: End| None;
@@ -591,15 +629,57 @@ mod tests {
             &|_, _, _, q| Some(q),
             10.0,
         );
-        // 0, 1, 3, 4 from frame 2 [4 is as near to both: the earlier one];
-        // 5, 7, 8, 9 from frame 6; 2 and 6 are their own
+        // Between: a quarter, half and 3/4 of the way from 80 to 90
+        assert_eq!(c[&(1, 4, End::Bottom)].at, [85.0, 50.0]);
+        assert!((82.0..=83.0).contains(&c[&(1, 3, End::Bottom)].at[0]));
+        assert!((87.0..=88.0).contains(&c[&(1, 5, End::Bottom)].at[0]));
+        // From the nearer one [the earlier when as near]; outside as before
         for (f, from) in [(0, 2), (1, 2), (3, 2), (4, 2), (5, 6), (7, 6), (9, 6)] {
             assert_eq!(c[&(1, f, End::Bottom)].from, from, "frame {f}");
         }
+        assert_eq!(c[&(1, 9, End::Bottom)].at, [90.0, 50.0]);
         assert!(!c.contains_key(&(1, 2, End::Bottom)) && !c.contains_key(&(1, 6, End::Bottom)));
-        // A missing frame stops it
+        // Between two corrections every photo is filled, also where the
+        // automatic cut agrees; outside it stops there
+        let agree = |_: usize, _: usize, _: End| Some([85.0, 50.0]);
+        let c = carry(
+            &paths,
+            &[
+                (1, 2, End::Bottom, [80.0, 50.0]),
+                (1, 6, End::Bottom, [90.0, 50.0]),
+            ],
+            &agree,
+            &|_, _, _, q| Some(q),
+            10.0,
+        );
+        let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
+        got.sort();
+        assert_eq!(got, vec![3, 4, 5]);
+        // A missing frame: the other side still reaches it... except the
+        // missing one itself
         let mut gap = paths.clone();
         gap[0][4] = None;
+        let c = carry(
+            &gap,
+            &[
+                (1, 2, End::Bottom, [80.0, 50.0]),
+                (1, 6, End::Bottom, [90.0, 50.0]),
+            ],
+            &never,
+            &|_, _, _, q| Some(q),
+            10.0,
+        );
+        assert_eq!(
+            c[&(1, 3, End::Bottom)].at,
+            [80.0, 50.0],
+            "only followed from frame 2"
+        );
+        assert_eq!(
+            c[&(1, 5, End::Bottom)].at,
+            [90.0, 50.0],
+            "only followed from frame 6"
+        );
+        assert!(!c.contains_key(&(1, 4, End::Bottom)));
         let c = carry(
             &gap,
             &[(1, 2, End::Bottom, [80.0, 50.0])],
