@@ -15,6 +15,14 @@ The GUI should let the user:
   and re-run with them:
   - stem to cotyledons (the top cut);
   - root to shoot (the bottom cut).
+- **Browse the frames quickly while correcting.** The user zooms in on one
+  seedling, drags the detected point into place, then presses the right
+  arrow key: the next photo appears at the same zoom and position, ready for
+  the next correction. The left arrow key does the same for the previous
+  photo. Still to decide:
+  - whether the view stays on the same image area or follows the seedling
+    as it grows and moves;
+  - whether other keys switch to the next or previous seedling.
 - **Include and exclude seedlings.** Click seedlings in the overview to
   analyse them or leave them out. Today this is `select` and `exclude` in
   `plate.toml`.
