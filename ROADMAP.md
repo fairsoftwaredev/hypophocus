@@ -20,8 +20,11 @@ The GUI should let the user:
   arrow key: the next photo appears at the same zoom and position, ready for
   the next correction. The left arrow key does the same for the previous
   photo. The view stays on the same image area: it does not follow the
-  seedling. Still to decide: whether other keys switch to the next or
-  previous seedling.
+  seedling.
+- **Switch seedlings with the up and down arrow keys.** Up and down jump to
+  the next and previous seedling in the same photo. The zoom level stays,
+  and the view moves to centre on the new seedling.
+- **Always show the current seedling's number** on screen while correcting.
 - **Include and exclude seedlings.** Click seedlings in the overview to
   analyse them or leave them out. Today this is `select` and `exclude` in
   `plate.toml`.
