@@ -19,10 +19,9 @@ The GUI should let the user:
   seedling, drags the detected point into place, then presses the right
   arrow key: the next photo appears at the same zoom and position, ready for
   the next correction. The left arrow key does the same for the previous
-  photo. Still to decide:
-  - whether the view stays on the same image area or follows the seedling
-    as it grows and moves;
-  - whether other keys switch to the next or previous seedling.
+  photo. The view stays on the same image area: it does not follow the
+  seedling. Still to decide: whether other keys switch to the next or
+  previous seedling.
 - **Include and exclude seedlings.** Click seedlings in the overview to
   analyse them or leave them out. Today this is `select` and `exclude` in
   `plate.toml`.
