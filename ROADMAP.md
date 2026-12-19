@@ -74,8 +74,9 @@ tested on five bent tops of Sarah's series).
 
 Open for the re-tracing:
 - A correction changes only its own photo, so a bent top corrected in one
-  photo jumps against its uncorrected neighbours. Possibly: carry a
-  re-traced top over to nearby photos, or correct every photo in the GUI.
+  photo jumps against its uncorrected neighbours. Decided: corrections are
+  not carried over; the user corrects every photo, quickly with the arrow
+  keys in the GUI.
 - On stems that show as two bright edges it can hop between the edges
   (a small step, about 0.3 mm, on Sarah's seedling 25).
 
