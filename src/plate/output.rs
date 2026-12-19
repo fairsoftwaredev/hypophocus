@@ -95,7 +95,9 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
             if found.is_some() {
                 for c in [d.top_cut, d.bottom_cut].iter().flatten() {
                     let at = |q: [f64; 2]| (x0 + q[1] / 2.0, q[0] / 2.0);
-                    if c.corrected {
+                    if c.carried_from.is_some() {
+                        pic.ring(at(c.at), 5.0, 2.5, CYAN);
+                    } else if c.corrected {
                         if let Some(a) = c.auto {
                             pic.ring(at(a), 5.0, 1.5, WHITE);
                         }
@@ -146,7 +148,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
             WHITE,
         );
         pic.label(
-            "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]    cyan dot: cut point corrected by hand [white ring: the automatic one; see cuts.json]",
+            "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]    cyan dot: corrected by hand [white ring: the automatic one]    cyan ring: carried over from a correction in a neighbouring photo [see cuts.json]",
             20.0,
             (a.2.max(b.2) + 48) as f64,
             28.0,
@@ -543,15 +545,16 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
         Some(c) => json!({
             "x": r1(c.at[1]),
             "y": r1(c.at[0]),
-            "source": if c.retraced { "retraced" } else if c.corrected { "corrected" } else { "auto" },
+            "source": if c.carried_from.is_some() { "carried" } else if c.retraced { "retraced" } else if c.corrected { "corrected" } else { "auto" },
             "auto": c.auto.map_or(Value::Null, xy),
+            "from": c.carried_from.map_or(Value::Null, |f| Value::from(frame_name(&r.frames[f]))),
         }),
     };
     // Readable layout: a line per frame
     let mut s = String::from("{\n");
     let head = json!({
         "version": 1,
-        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto, corrected [from cut_corrections.json] or retraced [corrected, and the midline re-traced to a point off the detected line]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto, corrected [from cut_corrections.json], retraced [corrected, and the midline re-traced to a point off the detected line] or carried [carried over from the correction in photo `from`, until the automatic cut comes within 1 mm again; the midline re-traced to it where needed]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
         "corrections_file": super::cuts::CORRECTIONS,
     });
     for (k, v) in head.as_object().unwrap() {

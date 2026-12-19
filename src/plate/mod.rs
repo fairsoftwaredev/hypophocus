@@ -172,6 +172,9 @@ pub struct PlateParams {
     pub cut_root: bool,
     /// Start each midline below the cotyledons
     pub cut_cotyledons: bool,
+    /// Carry each cut correction over to the neighbouring photos of its
+    /// seedling, until the automatic cut comes within 1 mm of it again
+    pub carry_corrections: bool,
 }
 
 impl Default for PlateParams {
@@ -188,6 +191,7 @@ impl Default for PlateParams {
             extend_threshold: 0.7,
             cut_root: true,
             cut_cotyledons: true,
+            carry_corrections: true,
         }
     }
 }
@@ -609,31 +613,101 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             }
         }
     }
+    // The corrections as seedling number, frame, end, point [row, col]
+    let own: Vec<(usize, usize, cuts::End, [f64; 2])> = corr
+        .corrections
+        .iter()
+        .filter_map(|c| {
+            let f = names.iter().position(|n| *n == c.image)?;
+            (c.seedling >= 1 && c.seedling <= tracks.len()).then_some((
+                c.seedling,
+                f,
+                c.cut,
+                [c.y, c.x],
+            ))
+        })
+        .collect();
+    // Destriped frames, for re-tracing [loaded when first needed]
+    let destriped: std::cell::RefCell<std::collections::HashMap<usize, Gray>> = Default::default();
+    let destripe = |f: usize| -> Result<()> {
+        if !destriped.borrow().contains_key(&f) {
+            let g = load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))?;
+            destriped
+                .borrow_mut()
+                .insert(f, filters::destripe(&g, 2001, 8));
+        }
+        Ok(())
+    };
+    // Carried over to the neighbouring photos, until the automatic cut
+    // comes within 1 mm again
+    let carried = if p.carry_corrections && !own.is_empty() {
+        let mut probe = tracks.clone();
+        let none = |_: usize, _: usize, _: cuts::End| None;
+        track::cut_at_junctions(&mut probe, p.pix_per_mm, p.cut_root, &none, &mut Vec::new());
+        track::cut_at_cotyledons(
+            &mut probe,
+            p.pix_per_mm,
+            p.cut_cotyledons,
+            &none,
+            &mut Vec::new(),
+        );
+        let auto = |n: usize, f: usize, end: cuts::End| {
+            probe[n - 1].frames[f]
+                .as_ref()
+                .and_then(|d| match end {
+                    cuts::End::Top => d.top_cut,
+                    cuts::End::Bottom => d.bottom_cut,
+                })
+                .map(|c| c.at)
+        };
+        let paths: Vec<Vec<Option<&[[f64; 2]]>>> = tracks
+            .iter()
+            .map(|t| {
+                t.frames
+                    .iter()
+                    .map(|d| d.as_ref().map(|d| d.path.as_slice()))
+                    .collect()
+            })
+            .collect();
+        // A point off the line is carried only where the re-traced piece
+        // would run along a stem
+        let off_line = |n: usize, f: usize, end: cuts::End, q: [f64; 2]| {
+            let mut d = tracks[n - 1].frames[f].clone()?;
+            destripe(f).ok()?;
+            cuts::retrace_supported(&destriped.borrow()[&f], &mut d, q, end, cuts::MIN_SUPPORT)
+        };
+        cuts::carry(&paths, &own, &auto, &off_line, p.pix_per_mm)
+    } else {
+        Default::default()
+    };
+    if !carried.is_empty() {
+        log(format!(
+            "{} cut point(s) carried over to neighbouring photos",
+            carried.len()
+        ));
+    }
     // Corrections off the detected line [1 to 5 mm]: re-trace the line to
     // them first, so the cut lands on them
     let mut retraced = Vec::new();
-    let mut destriped: std::collections::HashMap<usize, Gray> = Default::default();
-    for c in &corr.corrections {
-        let Some(f) = names.iter().position(|n| *n == c.image) else {
-            continue;
-        };
+    let points: Vec<(usize, usize, cuts::End, [f64; 2])> = own
+        .iter()
+        .copied()
+        .chain(carried.iter().map(|(&(n, f, e), c)| (n, f, e, c.at)))
+        .collect();
+    for &(number, f, end, pt) in &points {
         let Some(Some(d)) = tracks
-            .get_mut(c.seedling.wrapping_sub(1))
+            .get_mut(number.wrapping_sub(1))
             .map(|t| t.frames[f].as_mut())
         else {
             continue;
         };
-        let pt = [c.y, c.x];
         let off = cuts::nearest(&d.path, pt, 0).map_or(0.0, |q| q.1);
         if off <= p.pix_per_mm || off > cuts::RETRACE_MM * p.pix_per_mm {
             continue;
         }
-        if !destriped.contains_key(&f) {
-            let g = load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))?;
-            destriped.insert(f, filters::destripe(&g, 2001, 8));
-        }
-        if cuts::retrace(&destriped[&f], d, pt, c.cut) {
-            retraced.push((c.seedling, f, c.cut));
+        destripe(f)?;
+        if cuts::retrace(&destriped.borrow()[&f], d, pt, end) {
+            retraced.push((number, f, end));
         }
     }
     drop(destriped);
@@ -643,7 +717,10 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             retraced.len()
         ));
     }
-    let manual = |number: usize, f: usize, end: cuts::End| corr.get(&names[f], number, end);
+    let manual = |number: usize, f: usize, end: cuts::End| {
+        corr.get(&names[f], number, end)
+            .or_else(|| carried.get(&(number, f, end)).map(|c| c.at))
+    };
     let mut skipped = Vec::new();
     let uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
         .iter()
@@ -674,9 +751,26 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             }
         }
     }
+    for (&(number, f, end), cc) in &carried {
+        if let Some(d) = tracks[number - 1].frames[f].as_mut() {
+            let c = if end == cuts::End::Top {
+                &mut d.top_cut
+            } else {
+                &mut d.bottom_cut
+            };
+            if let Some(c) = c.as_mut().filter(|c| c.corrected) {
+                c.carried_from = Some(cc.from);
+            }
+        }
+    }
     for (number, f, end, why) in &skipped {
+        let what = if carried.contains_key(&(*number, *f, *end)) {
+            "carried-over cut point"
+        } else {
+            "cut correction"
+        };
         log(format!(
-            "  warning: {} cut correction for seedling {number} in {} ignored: {why}",
+            "  warning: {} {what} for seedling {number} in {} ignored: {why}",
             if *end == cuts::End::Top {
                 "top"
             } else {
@@ -718,8 +812,10 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         .iter()
         .flat_map(|t| t.frames.iter().flatten())
         .map(|d| {
-            d.top_cut.is_some_and(|c| c.corrected) as usize
-                + d.bottom_cut.is_some_and(|c| c.corrected) as usize
+            let own = |c: Option<detect::CutPoint>| {
+                c.is_some_and(|c| c.corrected && c.carried_from.is_none()) as usize
+            };
+            own(d.top_cut) + own(d.bottom_cut)
         })
         .sum();
     if !corr.corrections.is_empty() {

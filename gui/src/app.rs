@@ -564,6 +564,8 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                 "- Drag a dot to where the hypocotyl really starts or ends.\n\
                  - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
                  - White: found automatically. Cyan: corrected by you.\n\
+                 - Cyan ring: carried over from your correction in a nearby photo,\n   \
+                 until the automatic one is right again. Drag it to correct it.\n\
                  - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
                  - Up/down arrow keys: previous/next seedling.\n\

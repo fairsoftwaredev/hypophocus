@@ -41,6 +41,10 @@ cut_root = true
 # Start each midline below the cotyledons, so the apex is the top of the
 # hypocotyl [distances, REGR and tip angles start there].
 cut_cotyledons = true
+# Carry each cut correction [cut_corrections.json] over to the neighbouring
+# photos of its seedling, photo by photo, until the automatic cut comes
+# within 1 mm of it again.
+carry_corrections = true
 
 [tracking]
 max_shift_px = 20.0         # largest distance between a seedling's midlines in two frames [pixels]

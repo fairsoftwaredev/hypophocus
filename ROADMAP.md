@@ -91,9 +91,13 @@ tested on five bent tops of Sarah's series).
 
 Open for the re-tracing:
 - A correction changes only its own photo, so a bent top corrected in one
-  photo jumps against its uncorrected neighbours. Decided: corrections are
-  not carried over; the user corrects every photo, quickly with the arrow
-  keys in the GUI.
+  photo jumped against its uncorrected neighbours. First decided to correct
+  every photo; then changed: corrections are now carried over to the
+  neighbouring photos, photo by photo, until the automatic cut comes
+  within 1 mm again (`carry_corrections`, first try). On Sarah's series a
+  carried point can end about 1 mm past the cotyledons where a faint dark
+  streak in the agar looks like a stem (seedlings 28 and 30, hours 4 to 6);
+  a correction in that photo fixes it.
 - On stems that show as two bright edges it can hop between the edges
   (a small step, about 0.3 mm, on Sarah's seedling 25).
 

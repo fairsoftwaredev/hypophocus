@@ -12,7 +12,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cut {
     pub at: [f32; 2],
-    /// "auto", "corrected" or "retraced"
+    /// "auto", "corrected", "retraced" or "carried" [over from a
+    /// correction in a neighbouring photo]
     pub source: String,
     /// Where the automatic detection would have cut
     pub auto: Option<[f32; 2]>,

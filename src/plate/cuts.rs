@@ -27,7 +27,7 @@ pub const CORRECTIONS: &str = "cut_corrections.json";
 pub const CUTS: &str = "cuts.json";
 
 /// Which end of the midline a cut is at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum End {
     /// Below the cotyledons
@@ -170,12 +170,46 @@ pub const RETRACE_MM: f64 = 5.0;
 /// the bottom, the line below. `g` is the destriped frame. Returns false
 /// when no way was found.
 pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
+    retrace_with(g, d, p, end, None).is_some()
+}
+
+/// Least ridge strength along a re-traced piece for a carried-over point
+/// [its median, as a multiple of the median of the image around it]:
+/// weaker, the piece crosses empty agar, e.g. to where the seedling has
+/// not grown yet. On Sarah's series pieces along a stem had 1.5 to 6.5,
+/// pieces across agar 1.0 to 1.4.
+pub const MIN_SUPPORT: f64 = 1.45;
+
+/// As [`retrace`], for a point carried over from another photo: the new
+/// piece starts where the stem starts on the way from `p` to the line [a
+/// carried point may lie where the seedling has not grown yet], and must
+/// run along a stem: its median ridge strength at least `min_support`
+/// times the median of the image around it. Returns the point the line
+/// now starts [or ends] at, or None [`d` unchanged]; a point that ends up
+/// at the line is returned without re-tracing.
+pub fn retrace_supported(
+    g: &Gray,
+    d: &mut Detection,
+    p: [f64; 2],
+    end: End,
+    min_support: f64,
+) -> Option<[f64; 2]> {
+    retrace_with(g, d, p, end, Some(min_support))
+}
+
+fn retrace_with(
+    g: &Gray,
+    d: &mut Detection,
+    p: [f64; 2],
+    end: End,
+    min_support: Option<f64>,
+) -> Option<[f64; 2]> {
     let n = d.path.len();
     if !(p[0] >= 0.0 && p[1] >= 0.0 && p[0] < g.h as f64 - 0.5 && p[1] < g.w as f64 - 0.5) {
-        return false;
+        return None;
     }
     let Some((_, dmin)) = nearest(&d.path, p, 0) else {
-        return false;
+        return None;
     };
     // The image around the point and the line nearby
     let rad = 1.5 * dmin + 30.0;
@@ -188,7 +222,7 @@ pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
         ((p[1] + rad).ceil() as usize).min(g.w - 1),
     );
     if r1 <= r0 + 4 || c1 <= c0 + 4 {
-        return false;
+        return None;
     }
     let (h, w) = (r1 - r0 + 1, c1 - c0 + 1);
     let mut crop = Gray::new(w, h);
@@ -276,7 +310,7 @@ pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
             }
         }
     }
-    let Some(hit) = hit else { return false };
+    let Some(hit) = hit else { return None };
     let j = target[hit];
     // The pixels from the point to the line, every 2 pixels, centred on
     // the stem
@@ -285,6 +319,37 @@ pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
         chain.push(from[*chain.last().unwrap()]);
     }
     chain.reverse();
+    let mut start = start;
+    if let Some(min) = min_support {
+        let rn = |i: usize| (ridge.d[i] / top).clamp(0.0, 1.0) as f64;
+        let med = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v.get(v.len() / 2).copied().unwrap_or(0.0)
+        };
+        let background = med((0..w * h).step_by(7).map(rn).collect());
+        // Start where the stem starts: the first pixel from the point whose
+        // neighbourhood along the piece [7 pixels] is strong enough
+        let k = chain.len();
+        let local = |j: usize| {
+            let (a, b) = (j.saturating_sub(3), (j + 4).min(k));
+            chain[a..b].iter().map(|&i| rn(i)).sum::<f64>() / (b - a) as f64
+        };
+        let first = (0..k)
+            .find(|&j| local(j) >= min * background)
+            .unwrap_or(k - 1);
+        chain.drain(..first);
+        start = chain[0];
+        let piece = med(chain.iter().map(|&i| rn(i)).collect());
+        if piece < min * background {
+            return None;
+        }
+        if chain.len() < 6 {
+            // At the line: nothing to re-trace
+            let q = [(r0 + start / w) as f64, (c0 + start % w) as f64];
+            return Some(q);
+        }
+    }
+    let used = [(r0 + start / w) as f64, (c0 + start % w) as f64];
     let px: Vec<[f64; 2]> = chain
         .iter()
         .map(|&i| [(r0 + i / w) as f64, (c0 + i % w) as f64])
@@ -293,7 +358,7 @@ pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
     // Drop the end that overlaps the line
     new.pop();
     if new.len() < 2 {
-        return false;
+        return None;
     }
     // Not moved onto the brightest line across [refine]: the piece may run
     // along a dark line
@@ -331,7 +396,7 @@ pub fn retrace(g: &Gray, d: &mut Detection, p: [f64; 2], end: End) -> bool {
     d.contrast = ct;
     d.ext = 0;
     d.length = arc_len(&d.path);
-    true
+    Some(used)
 }
 
 /// A queue entry: cost so far, pixel [cheapest first].
@@ -377,8 +442,176 @@ fn resample(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     out
 }
 
+/// A cut point carried over from a correction to a neighbouring photo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    /// Where to cut [row, col]
+    pub at: [f64; 2],
+    /// The frame of the correction it comes from
+    pub from: usize,
+}
+
+/// Carry corrections over to the neighbouring photos of their seedling.
+///
+/// From each correction [seedling number, frame, end, point as row, col]
+/// the point is followed photo by photo, forwards and backwards: in each
+/// next photo it moves to the nearest point of that photo's midline when
+/// that is within 1 mm; else, up to `RETRACE_MM` away, `off_line` says
+/// where it goes [where the stem starts on the way to the line, see
+/// retrace_supported] or that it can't be carried. Carrying stops
+/// - where the automatic cut [`auto`] comes within 1 mm of the carried
+///   point: from there the automatic cut is right again;
+/// - at a photo with its own correction for that seedling and end;
+/// - where the seedling was not found, or the point is more than
+///   `RETRACE_MM` from the midline or can't be re-traced to.
+///
+/// A photo reached from two corrections takes the nearer one [the earlier
+/// one when both are as near]. `paths[number - 1][f]` is the midline of
+/// seedling `number` in frame `f` [row, col, apex first], before cutting.
+pub fn carry(
+    paths: &[Vec<Option<&[[f64; 2]]>>],
+    corrections: &[(usize, usize, End, [f64; 2])],
+    auto: &dyn Fn(usize, usize, End) -> Option<[f64; 2]>,
+    off_line: &dyn Fn(usize, usize, End, [f64; 2]) -> Option<[f64; 2]>,
+    ppm: f64,
+) -> std::collections::HashMap<(usize, usize, End), Carried> {
+    let mut out: std::collections::HashMap<(usize, usize, End), Carried> = Default::default();
+    let own: std::collections::HashSet<(usize, usize, End)> =
+        corrections.iter().map(|c| (c.0, c.1, c.2)).collect();
+    let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    for &(number, f0, end, p) in corrections {
+        let Some(frames) = paths.get(number.wrapping_sub(1)) else {
+            continue;
+        };
+        for step in [1isize, -1] {
+            let mut q = p;
+            let mut f = f0 as isize + step;
+            while f >= 0 && (f as usize) < frames.len() {
+                let fu = f as usize;
+                if own.contains(&(number, fu, end)) {
+                    break;
+                }
+                let Some(Some(path)) = frames.get(fu) else {
+                    break;
+                };
+                let at = match nearest(path, q, 0) {
+                    Some((i, d)) if d <= ppm => path[i],
+                    Some((_, d)) if d <= RETRACE_MM * ppm => match off_line(number, fu, end, q) {
+                        Some(at) => at,
+                        None => break,
+                    },
+                    _ => break,
+                };
+                if auto(number, fu, end).is_some_and(|a| dist(a, at) <= ppm) {
+                    break;
+                }
+                let key = (number, fu, end);
+                let nearer = match out.get(&key) {
+                    None => true,
+                    Some(c) => {
+                        let (old, new) = (c.from.abs_diff(fu), f0.abs_diff(fu));
+                        new < old || (new == old && f0 < c.from)
+                    }
+                };
+                if nearer {
+                    out.insert(key, Carried { at, from: f0 });
+                }
+                q = at;
+                f += step;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn carry_until_the_automatic_cut_agrees() {
+        // One seedling, 8 frames: a straight line, columns 50, drifting
+        // 1 px right per frame. A correction in frame 3 at row 20.
+        let lines: Vec<Vec<[f64; 2]>> = (0..8)
+            .map(|f| (0..100).map(|r| [r as f64, 50.0 + f as f64]).collect())
+            .collect();
+        let paths = vec![lines.iter().map(|l| Some(l.as_slice())).collect::<Vec<_>>()];
+        // Automatic top cut: row 60 [wrong] except frames 0 and 6, where
+        // it is at row 22 [within 1 mm = 10 px of the carried point]
+        let auto = |_: usize, f: usize, _: End| {
+            Some(if f == 0 || f == 6 {
+                [22.0, 50.0 + f as f64]
+            } else {
+                [60.0, 50.0 + f as f64]
+            })
+        };
+        let yes = |_: usize, _: usize, _: End, q: [f64; 2]| Some(q);
+        let c = carry(&paths, &[(1, 3, End::Top, [20.0, 53.0])], &auto, &yes, 10.0);
+        let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
+        got.sort();
+        assert_eq!(got, vec![1, 2, 4, 5], "stops before frames 0 and 6");
+        // Followed photo by photo: on each frame's own line
+        assert_eq!(c[&(1, 5, End::Top)].at, [20.0, 55.0]);
+        assert_eq!(c[&(1, 1, End::Top)].from, 3);
+        // Not into the other end
+        assert!(c.keys().all(|k| k.2 == End::Top));
+    }
+
+    #[test]
+    fn carry_stops_where_the_point_cannot_be_retraced() {
+        // The corrected point is 3 px right of every line [off the line at
+        // 1 mm = 2 px]: carried as is while off_line_ok allows it
+        let line: Vec<[f64; 2]> = (0..100).map(|r| [r as f64, 50.0]).collect();
+        let paths = vec![vec![Some(line.as_slice()); 8]];
+        let never = |_: usize, _: usize, _: End| None;
+        let until_5 = |_: usize, f: usize, _: End, q: [f64; 2]| (f < 5).then_some(q);
+        let c = carry(
+            &paths,
+            &[(1, 2, End::Top, [10.0, 53.0])],
+            &never,
+            &until_5,
+            2.0,
+        );
+        let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
+        got.sort();
+        assert_eq!(got, vec![0, 1, 3, 4]);
+        assert_eq!(c[&(1, 4, End::Top)].at, [10.0, 53.0]);
+    }
+
+    #[test]
+    fn carry_stops_at_own_corrections_and_takes_the_nearer_one() {
+        let line: Vec<[f64; 2]> = (0..100).map(|r| [r as f64, 50.0]).collect();
+        let paths = vec![vec![Some(line.as_slice()); 10]];
+        let never = |_: usize, _: usize, _: End| None;
+        let c = carry(
+            &paths,
+            &[
+                (1, 2, End::Bottom, [80.0, 50.0]),
+                (1, 6, End::Bottom, [90.0, 50.0]),
+            ],
+            &never,
+            &|_, _, _, q| Some(q),
+            10.0,
+        );
+        // 0, 1, 3, 4 from frame 2 [4 is as near to both: the earlier one];
+        // 5, 7, 8, 9 from frame 6; 2 and 6 are their own
+        for (f, from) in [(0, 2), (1, 2), (3, 2), (4, 2), (5, 6), (7, 6), (9, 6)] {
+            assert_eq!(c[&(1, f, End::Bottom)].from, from, "frame {f}");
+        }
+        assert!(!c.contains_key(&(1, 2, End::Bottom)) && !c.contains_key(&(1, 6, End::Bottom)));
+        // A missing frame stops it
+        let mut gap = paths.clone();
+        gap[0][4] = None;
+        let c = carry(
+            &gap,
+            &[(1, 2, End::Bottom, [80.0, 50.0])],
+            &never,
+            &|_, _, _, q| Some(q),
+            10.0,
+        );
+        let mut got: Vec<usize> = c.keys().map(|k| k.1).collect();
+        got.sort();
+        assert_eq!(got, vec![0, 1, 3]);
+    }
+
     use super::*;
 
     fn c(image: &str, seedling: usize, cut: End, x: f64) -> Correction {

@@ -61,6 +61,9 @@ pub struct CutPoint {
     /// The midline was re-traced to `at` [a correction off the detected
     /// line]
     pub retraced: bool,
+    /// `at` was carried over from a correction in this frame [to the
+    /// neighbouring photos, see cuts::carry]
+    pub carried_from: Option<usize>,
 }
 
 /// Arc length of a path.

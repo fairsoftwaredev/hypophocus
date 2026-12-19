@@ -121,8 +121,9 @@ row.
 
 Each midline is cut twice: at the top below the cotyledons, and at the
 bottom at the root-shoot junction. In `overview.png` [and `previews/`] a
-white dot marks a cut point found automatically, and a cyan dot one
-corrected by hand, with a white ring where the automatic one was.
+white dot marks a cut point found automatically, a cyan dot one
+corrected by hand [with a white ring where the automatic one was], and a
+cyan ring one carried over from a correction in a neighbouring photo.
 `cuts.json` lists every cut point of every seedling and frame.
 
 Corrections go into `cut_corrections.json` in the output folder [set by
@@ -142,9 +143,20 @@ Corrections go into `cut_corrections.json` in the output folder [set by
   `overview.png`, `cut` `top` or `bottom`, and `x`, `y` a point in the
   full-size photo [pixels, as in `cuts.json`].
 - The next `hq run` finds the file by itself and cuts that frame's midline
-  at its point nearest to `x`, `y`. Only that frame changes; the other
-  frames keep their automatic cut. Corrections apply even with
+  at its point nearest to `x`, `y`. Corrections apply even with
   `cut_root` / `cut_cotyledons` off.
+- **Carried over to the neighbouring photos** [`carry_corrections`, on by
+  default]: from each correction `hq` follows the point photo by photo,
+  forwards and backwards, and cuts there too, until a photo where the
+  automatic cut is within 1 mm of it again [from there the automatic cut
+  is right], a photo with its own correction, or a photo where the stem
+  can't be followed to it. In each photo the point moves onto that
+  photo's midline when it is within 1 mm; otherwise the line is re-traced
+  to it, starting where the stem starts on the way [so going back in time
+  the point shrinks back with the seedling]. `cuts.json` marks these
+  points `carried`, with the photo they come `from`. A photo reached from
+  two corrections takes the nearer one. Where a carried point is wrong,
+  correct it in that photo: that correction is then carried on instead.
 - A point 1 to 5 mm off the detected midline [e.g. where the line stopped
   at a bend but the stem goes on to the cotyledons] re-traces the line:
   `hq` follows the stem from the point to the line, through bright and
@@ -216,6 +228,7 @@ All are settings in `plate.toml`:
 | `detection.extend_threshold` | 0.7 | how faint the top may be [higher stops sooner] |
 | `detection.cut_root` | true | end each midline at the root-shoot junction [seed coat, or where the line gets thinner] |
 | `detection.cut_cotyledons` | true | start each midline below the cotyledons |
+| `detection.carry_corrections` | true | carry each cut correction over to the neighbouring photos, until the automatic cut agrees again |
 | `tracking.max_shift_px` | 20 | largest move of a midline between frames |
 | `tracking.min_frames` | 0.5 | a seedling must be found in this fraction of the frames |
 | `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |

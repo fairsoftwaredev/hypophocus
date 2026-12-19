@@ -348,7 +348,8 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
             YELLOW,
         );
-        // Cut points: white found automatically, cyan corrected
+        // Cut points: white found automatically, cyan corrected, a cyan ring
+        // carried over from a correction in a neighbouring photo
         for end in [End::Top, End::Bottom] {
             let cut = if end == End::Top { &fc.top } else { &fc.bottom };
             let h = handles
@@ -371,6 +372,13 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                     if hot || dragging { 8.0 } else { 6.5 },
                     CYAN,
                     Stroke::new(1.5, Color32::BLACK),
+                );
+            } else if cut.as_ref().is_some_and(|c| c.source == "carried") {
+                painter.circle(
+                    at,
+                    if hot { 8.0 } else { 6.0 },
+                    Color32::from_black_alpha(170),
+                    Stroke::new(2.5, CYAN),
                 );
             } else if cut.is_some() {
                 painter.circle(

@@ -99,6 +99,7 @@ pub fn cut_at_junctions(
                 auto: k_auto.map(|i| d.path[i]),
                 corrected: by_hand,
                 retraced: false,
+                carried_from: None,
             });
             if k + 1 < n {
                 d.path.truncate(k + 1);
@@ -198,6 +199,7 @@ pub fn cut_at_cotyledons(
                 auto: k_auto.map(|i| d.path[i]),
                 corrected: by_hand,
                 retraced: false,
+                carried_from: None,
             });
             if k == 0 {
                 continue;
