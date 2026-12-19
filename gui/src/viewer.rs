@@ -151,7 +151,8 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             ui.memory_mut(|m| m.surrender_focus(id));
         }
     }
-    // Space held: dragging always moves the photo, never a cut point
+    // Space held: dragging moves the photo [the only way to drag it],
+    // never a cut point
     let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
 
     // Scrolling moves [Shift + scroll: sideways], pinch or Cmd/Ctrl +
@@ -233,7 +234,10 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                     d.at = [q.x.clamp(0.0, img.x - 1.0), q.y.clamp(0.0, img.y - 1.0)];
                 }
             }
-            None => v.center -= resp.drag_delta() / v.zoom,
+            // Only with Space held: a plain drag on an empty spot is kept
+            // free for later [e.g. selecting seedlings with a box]
+            None if space => v.center -= resp.drag_delta() / v.zoom,
+            None => {}
         }
     }
     if resp.drag_stopped() {

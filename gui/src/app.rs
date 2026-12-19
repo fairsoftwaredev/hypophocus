@@ -569,7 +569,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - Up/down arrow keys: previous/next seedling.\n\
                  - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
                  - {COMMAND} + scroll, or pinch, to zoom.\n\
-                 - Hold Space and drag to move, even over a dot.\n\
+                 - Hold Space and drag to move the photo.\n\
                  - Then press \"Re-run analysis\" at the bottom."
             ));
         });

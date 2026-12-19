@@ -280,6 +280,23 @@ fn screenshots() {
     println!("trackpad: {:?} -> {:?}", v3.center, v4.center);
     assert!(v4.center.x < v3.center.x - 5.0 && v4.center.y < v3.center.y - 5.0);
 
+    // A plain drag on an empty spot does nothing [only Space + drag moves]
+    let v_before = view(&h);
+    let empty = mid + egui::vec2(-300.0, 250.0);
+    pointer(&mut h, empty, None);
+    pointer(&mut h, empty, Some((egui::PointerButton::Primary, true)));
+    for k in 1..=8 {
+        pointer(&mut h, empty + egui::vec2(5.0 * k as f32, 0.0), None);
+    }
+    pointer(
+        &mut h,
+        empty + egui::vec2(40.0, 0.0),
+        Some((egui::PointerButton::Primary, false)),
+    );
+    h.run_steps(2);
+    println!("plain drag: {:?} -> {:?}", v_before.center, view(&h).center);
+    assert_eq!(view(&h).center, v_before.center);
+
     // Space + drag over a cut point moves the photo, not the point
     let e = h.state().exp.as_ref().unwrap();
     let si = e.seedling.unwrap();

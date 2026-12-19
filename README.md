@@ -62,8 +62,8 @@ the path in Terminal].
      your system settings], Shift + scroll or a side scroll wheel [e.g.
      Logitech MX Master] to move sideways;
    - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
-   - hold Space and drag to move the photo, even over a dot [dragging an
-     empty spot moves it too].
+   - hold Space and drag to move the photo [a drag without Space only
+     moves a dot].
 
    Corrections are saved in `results/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
