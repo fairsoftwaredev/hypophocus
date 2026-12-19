@@ -9,6 +9,9 @@ After a run, the user opens the result in a GUI, corrects it by hand, and
 changes must also be saved to a file, so a corrected run can be repeated
 without the GUI.
 
+**Framework:** [GPUI](https://gpui.rs/), so the GUI is written in Rust like
+the rest of `hq` and can call the analysis code directly.
+
 The GUI should let the user:
 
 - **Move the cut points.** Drag the detected transitions along each midline
