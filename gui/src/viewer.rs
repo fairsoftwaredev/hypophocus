@@ -143,7 +143,19 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         v.zoom = (v.zoom * zoom_by).clamp(0.02, 20.0);
     }
 
-    // Scrolling moves, pinch or Ctrl/Cmd + scroll zooms around the pointer
+    // Over the photo, a button clicked before keeps no keyboard focus:
+    // Space would press it, and the arrow keys would not reach the viewer.
+    // A text field keeps its focus.
+    if resp.hovered() && !ui.ctx().text_edit_focused() {
+        if let Some(id) = ui.memory(|m| m.focused()) {
+            ui.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+    // Space held: dragging always moves the photo, never a cut point
+    let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
+
+    // Scrolling moves [Shift + scroll: sideways], pinch or Ctrl/Cmd +
+    // scroll zooms around the pointer, a two-finger swipe moves
     if resp.hovered() {
         let (scroll, zd, pointer) =
             ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
@@ -196,10 +208,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(k, _)| k)
     };
-    let hovered = pointer.filter(|p| rect.contains(*p)).and_then(near);
+    let hovered = pointer
+        .filter(|p| rect.contains(*p) && !space)
+        .and_then(near);
 
     // Dragging a cut point, or the photo
-    if resp.drag_started() {
+    if resp.drag_started() && !space {
         if let Some(k) = resp.interact_pointer_pos().and_then(near) {
             let h = &handles[k];
             e.drag = Some(Drag {
@@ -263,8 +277,6 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         }
     }
     e.view = Some(v);
-    keys(ui, e, rect);
-    let v = e.view.unwrap();
 
     // Drawing
     let r = Rect::from_min_max(
@@ -278,6 +290,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         Color32::WHITE,
     );
     let Some(cuts) = &e.cuts else {
+        keys(ui, e, rect);
         return;
     };
     let width = (v.zoom * 3.0).clamp(2.0, 4.0);
@@ -372,14 +385,18 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             }
         }
     }
-    if hovered.is_some() || e.drag.is_some() {
+    if e.drag.is_some() || (space && resp.dragged()) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hovered.is_some() || (space && resp.hovered()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
+    // Last, so that a new photo or seedling is drawn whole in the next frame
+    keys(ui, e, rect);
 }
 
 /// Left / right: photo [same view]; up / down: seedling [view moves to it].
 fn keys(ui: &egui::Ui, e: &mut Experiment, rect: Rect) {
-    if ui.ctx().egui_wants_keyboard_input() || e.drag.is_some() {
+    if ui.ctx().text_edit_focused() || e.drag.is_some() {
         return;
     }
     let (l, r, u, d) = ui.input(|i| {
@@ -390,6 +407,9 @@ fn keys(ui: &egui::Ui, e: &mut Experiment, rect: Rect) {
             i.key_pressed(egui::Key::ArrowDown),
         )
     });
+    if l || r || u || d {
+        ui.ctx().request_repaint();
+    }
     let n = e.frames.len();
     if l && e.frame > 0 {
         e.frame -= 1;

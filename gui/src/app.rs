@@ -566,7 +566,9 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - Right-click a cyan dot, or point at it and press Delete, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
                  - Up/down arrow keys: previous/next seedling.\n\
-                 - Scroll to move, pinch or Ctrl/Cmd + scroll to zoom.\n\
+                 - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
+                 - Ctrl/Cmd + scroll, or pinch, to zoom.\n\
+                 - Hold Space and drag to move, even over a dot.\n\
                  - Then press \"Re-run analysis\" at the bottom.",
             );
         });

@@ -206,4 +206,131 @@ fn screenshots() {
     // 6. Next seedling [down arrow]: the view moves to seedling 26
     h.key_press(egui::Key::ArrowDown);
     save(&mut h, &out, "6_next_seedling.png");
+
+    // 7. Mouse navigation [assertions only]
+    let view = |h: &Harness<'static, App>| h.state().exp.as_ref().unwrap().view.unwrap();
+    let mid = h
+        .state()
+        .exp
+        .as_ref()
+        .unwrap()
+        .last_canvas
+        .unwrap()
+        .center();
+    let wheel = |h: &mut Harness<'static, App>,
+                 delta: egui::Vec2,
+                 modifiers: egui::Modifiers,
+                 source: egui::MouseWheelSource| {
+        h.event(egui::Event::PointerMoved(mid));
+        h.event_modifiers(
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                phase: egui::TouchPhase::Move,
+                source,
+                modifiers,
+            },
+            modifiers,
+        );
+        h.run_steps(30); // wheel steps are smoothed over several frames
+    };
+    let none = egui::Modifiers::default();
+    let wheel_src = egui::MouseWheelSource::Wheel;
+    // Scroll wheel: up/down
+    let v0 = view(&h);
+    wheel(&mut h, egui::vec2(0.0, -50.0), none, wheel_src);
+    let v1 = view(&h);
+    println!("wheel: {:?} -> {:?}", v0.center, v1.center);
+    assert!(v1.center.y > v0.center.y + 10.0 && (v1.center.x - v0.center.x).abs() < 1.0);
+    assert_eq!(v1.zoom, v0.zoom);
+    // Shift + wheel: sideways
+    wheel(
+        &mut h,
+        egui::vec2(0.0, -50.0),
+        egui::Modifiers::SHIFT,
+        wheel_src,
+    );
+    let v2 = view(&h);
+    println!("shift + wheel: {:?} -> {:?}", v1.center, v2.center);
+    assert!(v2.center.x > v1.center.x + 10.0 && (v2.center.y - v1.center.y).abs() < 1.0);
+    // Ctrl + wheel: zoom, around the pointer
+    wheel(
+        &mut h,
+        egui::vec2(0.0, 50.0),
+        egui::Modifiers::CTRL,
+        wheel_src,
+    );
+    let v3 = view(&h);
+    println!("ctrl + wheel: zoom {} -> {}", v2.zoom, v3.zoom);
+    assert!(v3.zoom > v2.zoom * 1.05);
+    // Two-finger swipe on a trackpad: both directions at once
+    wheel(
+        &mut h,
+        egui::vec2(30.0, 30.0),
+        none,
+        egui::MouseWheelSource::Trackpad,
+    );
+    let v4 = view(&h);
+    println!("trackpad: {:?} -> {:?}", v3.center, v4.center);
+    assert!(v4.center.x < v3.center.x - 5.0 && v4.center.y < v3.center.y - 5.0);
+
+    // Space + drag over a cut point moves the photo, not the point
+    let e = h.state().exp.as_ref().unwrap();
+    let si = e.seedling.unwrap();
+    let number = e.cuts.as_ref().unwrap().seedlings[si].number;
+    let fc = e.cuts.as_ref().unwrap().seedlings[si].frames[e.frame]
+        .clone()
+        .unwrap();
+    let top = e
+        .correction_at(number, End::Top)
+        .or(fc.top.map(|c| c.at))
+        .unwrap_or(*fc.uncut.last().unwrap());
+    let before_corr = e.correction_at(number, End::Top);
+    h.state_mut().exp.as_mut().unwrap().view = Some(View {
+        zoom: 2.0,
+        center: egui::pos2(top[0], top[1]),
+    });
+    h.run_steps(2);
+    let e = h.state().exp.as_ref().unwrap();
+    let at = hq_gui::viewer::to_screen(
+        &e.view.unwrap(),
+        e.last_canvas.unwrap(),
+        egui::pos2(top[0], top[1]),
+    );
+    let v5 = view(&h);
+    h.key_down(egui::Key::Space);
+    pointer(&mut h, at, None);
+    pointer(&mut h, at, Some((egui::PointerButton::Primary, true)));
+    for k in 1..=8 {
+        pointer(&mut h, at + egui::vec2(5.0 * k as f32, 0.0), None);
+    }
+    pointer(
+        &mut h,
+        at + egui::vec2(40.0, 0.0),
+        Some((egui::PointerButton::Primary, false)),
+    );
+    h.key_up(egui::Key::Space);
+    h.run_steps(2);
+    let v6 = view(&h);
+    let e = h.state().exp.as_ref().unwrap();
+    println!("space + drag: {:?} -> {:?}", v5.center, v6.center);
+    assert_eq!(
+        e.correction_at(number, End::Top),
+        before_corr,
+        "point unchanged"
+    );
+    // 40 points at 200 % = 20 px, less the few points before a drag starts
+    let moved = v5.center.x - v6.center.x;
+    assert!((15.0..=21.0).contains(&moved), "photo moved {moved} px");
+
+    // A button clicked before does not swallow the arrow keys
+    let f = h.state().exp.as_ref().unwrap().frame;
+    h.get_by_label("Fit").click();
+    h.run_steps(2);
+    pointer(&mut h, mid, None);
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    let f2 = h.state().exp.as_ref().unwrap().frame;
+    println!("after clicking Fit, left arrow: photo {f} -> {f2}");
+    assert_eq!(f2 + 1, f);
 }

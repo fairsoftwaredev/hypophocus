@@ -58,8 +58,11 @@ the path in Terminal].
    [or point at it and press Delete] to undo it.
    - ← → previous/next photo, at the same zoom and image area;
    - ↑ ↓ previous/next seedling;
-   - scroll to move, pinch or Ctrl/⌘ + scroll to zoom; *Fit* shows the
-     whole plate.
+   - scroll wheel or two-finger swipe to move [in the direction set in
+     your system settings], Shift + scroll to move sideways;
+   - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
+   - hold Space and drag to move the photo, even over a dot [dragging an
+     empty spot moves it too].
 
    Corrections are saved in `results/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
