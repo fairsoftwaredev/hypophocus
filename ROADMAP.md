@@ -35,7 +35,11 @@ The GUI should let the user:
     separated by commas, e.g. `1,4,5,23 ,26`. Spaces are ignored.
   - A number entered twice is counted once, and the user is told about the
     duplicate.
-  - A seedling belongs to at most one group.
+  - A seedling belongs to at most one group. If a number is entered in a
+    second group, the user is warned and the seedling stays only in the
+    first group.
+  - The include and exclude fields work the same way: comma-separated
+    numbers, spaces ignored, duplicates counted once with a notice.
   - The sidebar does not list the seedlings. The user reads the numbers
     off the image, where every seedling is labelled.
   - Selecting seedlings by clicking in the image is not part of the first
