@@ -253,6 +253,12 @@ fn screenshots() {
     let v2 = view(&h);
     println!("shift + wheel: {:?} -> {:?}", v1.center, v2.center);
     assert!(v2.center.x > v1.center.x + 10.0 && (v2.center.y - v1.center.y).abs() < 1.0);
+    // Side wheel [e.g. Logitech MX Master]: a sideways wheel event
+    let vs = view(&h);
+    wheel(&mut h, egui::vec2(-50.0, 0.0), none, wheel_src);
+    let v2 = view(&h);
+    println!("side wheel: {:?} -> {:?}", vs.center, v2.center);
+    assert!(v2.center.x > vs.center.x + 10.0 && (v2.center.y - vs.center.y).abs() < 1.0);
     // Ctrl + wheel: zoom, around the pointer
     wheel(
         &mut h,

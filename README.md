@@ -59,7 +59,8 @@ the path in Terminal].
    - ← → previous/next photo, at the same zoom and image area;
    - ↑ ↓ previous/next seedling;
    - scroll wheel or two-finger swipe to move [in the direction set in
-     your system settings], Shift + scroll to move sideways;
+     your system settings], Shift + scroll or a side scroll wheel [e.g.
+     Logitech MX Master] to move sideways;
    - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
    - hold Space and drag to move the photo, even over a dot [dragging an
      empty spot moves it too].
