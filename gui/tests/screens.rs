@@ -356,4 +356,66 @@ fn screenshots() {
     let f2 = h.state().exp.as_ref().unwrap().frame;
     println!("after clicking Fit, left arrow: photo {f} -> {f2}");
     assert_eq!(f2 + 1, f);
+
+    // 8. Carried-over cut points [cyan rings], if the results have any:
+    // zoomed in on seedling,photo HQ_SHOT_RING [e.g. 30,6], or the first
+    // one found
+    let want: Option<(usize, usize)> = std::env::var("HQ_SHOT_RING").ok().and_then(|v| {
+        let (a, b) = v.split_once(',')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    });
+    let found = {
+        let e = h.state().exp.as_ref().unwrap();
+        e.cuts.as_ref().and_then(|c| {
+            c.seedlings.iter().enumerate().find_map(|(si, s)| {
+                s.frames.iter().enumerate().rev().find_map(|(f, fc)| {
+                    let t = fc.as_ref()?.top.as_ref()?;
+                    let wanted = want.is_none_or(|w| w == (s.number, f));
+                    (wanted && t.source == "carried" && f >= 1).then_some((si, f, t.at))
+                })
+            })
+        })
+    };
+    if let Some((si, f, at)) = found {
+        let e = h.state_mut().exp.as_mut().unwrap();
+        e.seedling = Some(si);
+        e.frame = f;
+        e.view = Some(View {
+            zoom: 2.5,
+            center: egui::pos2(at[0], at[1] + 80.0),
+        });
+        wait_photo(&mut h);
+        save(&mut h, &out, "8_carried_ring.png");
+        // Dragging a ring saves a correction for that photo
+        let e = h.state().exp.as_ref().unwrap();
+        let number = e.cuts.as_ref().unwrap().seedlings[si].number;
+        assert!(e.correction_at(number, End::Top).is_none());
+        let p0 = hq_gui::viewer::to_screen(
+            &e.view.unwrap(),
+            e.last_canvas.unwrap(),
+            egui::pos2(at[0], at[1]),
+        );
+        pointer(&mut h, p0, None);
+        pointer(&mut h, p0, Some((egui::PointerButton::Primary, true)));
+        for k in 1..=8 {
+            pointer(&mut h, p0 + egui::vec2(2.5 * k as f32, 0.0), None);
+        }
+        pointer(
+            &mut h,
+            p0 + egui::vec2(20.0, 0.0),
+            Some((egui::PointerButton::Primary, false)),
+        );
+        let c = h
+            .state()
+            .exp
+            .as_ref()
+            .unwrap()
+            .correction_at(number, End::Top)
+            .expect("dragging a ring saves a correction");
+        println!("ring dragged: {at:?} -> correction {c:?}");
+        save(&mut h, &out, "8a_ring_dragged.png");
+        h.key_press(egui::Key::ArrowLeft);
+        wait_photo(&mut h);
+        save(&mut h, &out, "8b_carried_ring_photo_before.png");
+    }
 }
