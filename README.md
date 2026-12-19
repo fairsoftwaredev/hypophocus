@@ -50,11 +50,13 @@ the path in Terminal].
 2. **Choose photo folder…**, and set the scale [pixels per mm] and the
    hours between photos. They are saved in the experiment's `plate.toml`
    at once; its other settings [and comments] stay as they are.
-3. **Run analysis** [the blue button at the bottom]. *Output* opens the
-   results folder.
+3. **Run analysis** [the blue button at the bottom]. *Show results*
+   below it opens the results folder.
 4. **Correct the cut points**: drag a dot to where the hypocotyl really
    starts [root-shoot junction] or ends [below the cotyledons]. White dots
-   were found automatically, cyan ones are yours. Right-click a cyan dot
+   were found automatically, cyan ones are yours; a dark grey dot is a
+   line end where no cut point was found [the cotyledons or the
+   root-shoot junction were not recognised]. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
    - ← → previous/next photo, at the same zoom and image area;
    - ↑ ↓ previous/next seedling;

@@ -564,6 +564,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                 "- Drag a dot to where the hypocotyl really starts or ends.\n\
                  - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
                  - White: found automatically. Cyan: corrected by you.\n\
+                 - Dark grey: no cut point found [the cotyledons or the root-shoot junction were not recognised], the line just ends there. Drag it to set one.\n\
                  - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
                  - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
@@ -577,7 +578,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     }
 }
 
-/// Bottom of the sidebar: status, log, "Output" and the big run button.
+/// Bottom of the sidebar: status, log, the big run button and "Show results".
 fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     if !e.log.is_empty() {
         egui::CollapsingHeader::new("Log")
@@ -619,39 +620,36 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     } else {
         "Re-run analysis"
     };
-    let height = 40.0;
-    ui.horizontal(|ui| {
-        let dir = e.result_dir.clone().filter(|d| d.exists());
-        let output = ui
-            .add_enabled(
-                dir.is_some(),
-                egui::Button::new("Output").min_size(egui::vec2(80.0, height)),
-            )
-            .on_hover_text("Open the results folder")
-            .on_disabled_hover_text("No results yet: run the analysis first");
-        if output.clicked() {
-            if let Some(d) = &dir {
-                let _ = open_folder(d);
-            }
-        }
-        let accent = egui::Color32::from_rgb(0, 114, 178);
-        let run = egui::Button::new(
-            egui::RichText::new(label)
-                .size(17.0)
-                .strong()
-                .color(egui::Color32::WHITE),
+    let accent = egui::Color32::from_rgb(0, 114, 178);
+    let run = egui::Button::new(
+        egui::RichText::new(label)
+            .size(17.0)
+            .strong()
+            .color(egui::Color32::WHITE),
+    )
+    .fill(if can_run {
+        accent
+    } else {
+        egui::Color32::from_gray(55)
+    })
+    .min_size(egui::vec2(ui.available_width(), 40.0));
+    if ui.add_enabled(can_run, run).clicked() {
+        e.start_run(ctx);
+    }
+    ui.add_space(2.0);
+    let dir = e.result_dir.clone().filter(|d| d.exists());
+    let show = ui
+        .add_enabled(
+            dir.is_some(),
+            egui::Button::new("Show results").min_size(egui::vec2(ui.available_width(), 28.0)),
         )
-        .fill(if can_run {
-            accent
-        } else {
-            egui::Color32::from_gray(55)
-        })
-        .min_size(egui::vec2(ui.available_width(), height));
-        let r = ui.add_enabled(can_run, run);
-        if r.clicked() {
-            e.start_run(ctx);
+        .on_hover_text("Open the results folder")
+        .on_disabled_hover_text("No results yet: run the analysis first");
+    if show.clicked() {
+        if let Some(d) = &dir {
+            let _ = open_folder(d);
         }
-    });
+    }
 }
 
 fn open_folder(dir: &Path) -> std::io::Result<()> {
