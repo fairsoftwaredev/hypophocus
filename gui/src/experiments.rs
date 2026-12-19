@@ -119,6 +119,70 @@ pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
         .with_context(|| format!("could not write {}", toml.display()))
 }
 
+/// `select`, `exclude` and `[groups]` of plate.toml.
+pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
+    let doc = read(toml)?;
+    let nums = |a: Option<&toml_edit::Array>| -> Vec<usize> {
+        a.map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_integer())
+                .filter(|&n| n >= 1)
+                .map(|n| n as usize)
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    let arr = |k: &str| {
+        doc.get("data")
+            .and_then(|t| t.get(k))
+            .and_then(Item::as_array)
+    };
+    let groups = doc
+        .get("groups")
+        .and_then(Item::as_table_like)
+        .map(|t| {
+            t.iter()
+                .map(|(name, v)| (name.to_string(), nums(v.as_array())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(crate::seedlings::Picked {
+        include: nums(arr("select")),
+        exclude: nums(arr("exclude")),
+        groups,
+    })
+}
+
+/// Write `select`, `exclude` and `[groups]` into plate.toml, keeping
+/// everything else in it [comments included].
+pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
+    let mut doc = read(toml)?;
+    let array = |v: &[usize]| -> Value {
+        Value::Array(v.iter().map(|&n| n as i64).collect::<toml_edit::Array>())
+    };
+    set(&mut doc, "data", "select", array(&p.include));
+    set(&mut doc, "data", "exclude", array(&p.exclude));
+    if !doc.get("groups").is_some_and(Item::is_table) {
+        doc["groups"] = toml_edit::table();
+    }
+    let t = doc["groups"].as_table_mut().unwrap();
+    // The comment above the first group stays above the first group
+    let first = t
+        .iter()
+        .next()
+        .map(|(k, _)| k.to_string())
+        .and_then(|k| t.key(&k).map(|k| k.leaf_decor().clone()));
+    t.clear();
+    for (name, v) in &p.groups {
+        t.insert(name, Item::Value(array(v)));
+    }
+    if let (Some(decor), Some((mut k, _))) = (first, t.iter_mut().next()) {
+        *k.leaf_decor_mut() = decor;
+    }
+    std::fs::write(toml, doc.to_string())
+        .with_context(|| format!("could not write {}", toml.display()))
+}
+
 fn read(toml: &Path) -> Result<DocumentMut> {
     let s = std::fs::read_to_string(toml)
         .with_context(|| format!("could not read {}", toml.display()))?;
@@ -180,6 +244,39 @@ mod tests {
         assert!(cfg
             .result_dir()
             .starts_with(base.join(&name).join("results")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn groups_round_trip_and_hq_reads_them() {
+        use crate::seedlings::Picked;
+        let base = std::env::temp_dir().join(format!("hq-gui-groups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let name = create(&base, "g").unwrap();
+        let toml = base.join(&name).join(SETTINGS);
+        assert_eq!(read_picked(&toml).unwrap(), Picked::default());
+        let p = Picked {
+            include: vec![],
+            exclude: vec![9, 2],
+            groups: vec![("Col-0".into(), vec![3, 4]), ("phot 1".into(), vec![15])],
+        };
+        write_picked(&toml, &p).unwrap();
+        assert_eq!(read_picked(&toml).unwrap(), p);
+        // Again, fewer groups: the others go
+        let q = Picked {
+            groups: vec![("phot 1".into(), vec![15, 16])],
+            ..p.clone()
+        };
+        write_picked(&toml, &q).unwrap();
+        assert_eq!(read_picked(&toml).unwrap(), q);
+        let text = std::fs::read_to_string(&toml).unwrap();
+        assert!(
+            text.contains("seedling numbers to analyse"),
+            "comments kept"
+        );
+        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        assert_eq!(cfg.data.exclude, vec![9, 2]);
+        assert_eq!(cfg.groups.of(16), Some("phot 1"));
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

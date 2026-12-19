@@ -72,6 +72,19 @@ the path in Terminal].
 
    Corrections are saved in `results/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
+5. **Seedlings and groups** [in the sidebar, under the settings]: seedling
+   numbers as in the photo, separated by commas [e.g. `3, 4, 15`; spaces
+   don't matter]. *Only these* [empty: all] and *Leave out* pick the
+   seedlings; *Add group* makes a named group [e.g. one per genotype].
+   A field is saved to `plate.toml` [`select`, `exclude`, `[groups]`] when
+   you press Enter or click elsewhere; press *Re-run analysis* to use it.
+   - A number typed twice is counted once.
+   - A seedling typed into a second group stays in the first one.
+   - A seedling in a group can't also be left out: that is not saved, and
+     the analysis waits until it is fixed. So does a number with no
+     seedling.
+   - In the photo each group has the colour of its curves in the graphs;
+     red: analysed, in no group; grey: left out.
 
 ## Running from the command line
 

@@ -337,7 +337,16 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         let (b, t) = (idx(pos(End::Bottom)), idx(pos(End::Top)));
         if t > b + 1 {
             let w = if selected { width + 2.0 } else { width };
-            painter.add(egui::Shape::line(pts[b..=t].to_vec(), Stroke::new(w, RED)));
+            // Red, a group's colour [as in the graphs], or grey: left out
+            let colour = match e.picked.kind(s.number) {
+                crate::seedlings::Kind::Group(i) => crate::app::group_colour(i),
+                crate::seedlings::Kind::Plain => RED,
+                crate::seedlings::Kind::LeftOut => Color32::from_gray(150),
+            };
+            painter.add(egui::Shape::line(
+                pts[b..=t].to_vec(),
+                Stroke::new(w, colour),
+            ));
         }
         // Number above the top
         let top = pts[pts.len() - 1];

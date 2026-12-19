@@ -24,8 +24,12 @@ builds it with `hq`]:
   [`timelapse_labels`], midline and cut points off [`timelapse_midlines`]. If that turns out annoyingly
   slow, move them to a button in the app.
 
-**Next:** the sidebar for groups and include/exclude, with the group
-colours [below]. **Later:** a ready-made Mac app to download, so nobody
+- *Seedlings and groups* in the sidebar [the first draft below], saved on
+  Enter or leaving a field; a seedling both in a group and left out [or a
+  number with no seedling] is not saved and the run waits until it is
+  fixed. Seedlings are coloured by group in the photo right away.
+
+**Later:** a ready-made Mac app to download, so nobody
 has to install Rust or type commands.
 
 After a run, the user opens the result in a GUI, corrects it by hand, and

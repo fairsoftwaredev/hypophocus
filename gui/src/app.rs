@@ -3,6 +3,7 @@
 
 use crate::data::{Cuts, Loader, Textures};
 use crate::experiments::{self, Settings};
+use crate::seedlings::{self, Fields, Level, Picked};
 use crate::viewer::{self, View};
 use hypoquantyl::plate::cuts::{Correction, Corrections, End, CORRECTIONS, CUTS};
 use hypoquantyl::plate::{list_frames, PlateConfig};
@@ -36,8 +37,12 @@ pub struct Experiment {
     pub result_dir: Option<PathBuf>,
     pub cuts: Option<Cuts>,
     pub corrections: Corrections,
-    /// Corrections changed since the last analysis
+    /// Corrections or settings changed since the last analysis
     pub unanalysed: bool,
+    /// Seedlings and groups as saved in plate.toml
+    pub picked: Picked,
+    /// ... and as typed in the sidebar
+    pub fields: Fields,
     pub frame: usize,
     /// Index into cuts.seedlings
     pub seedling: Option<usize>,
@@ -83,6 +88,8 @@ impl App {
             cuts: None,
             corrections: Corrections::default(),
             unanalysed: false,
+            picked: Picked::default(),
+            fields: Fields::default(),
             frame: 0,
             seedling: None,
             view: None,
@@ -97,6 +104,10 @@ impl App {
         match experiments::read_settings(&e.toml) {
             Ok(s) => e.settings = s,
             Err(err) => e.settings_error = Some(format!("{err:#}")),
+        }
+        if let Ok(p) = experiments::read_picked(&e.toml) {
+            e.fields = seedlings::fields(&p);
+            e.picked = p;
         }
         e.reload();
         self.exp = Some(e);
@@ -134,7 +145,10 @@ impl Experiment {
                     .and_then(|m| m.modified())
                     .ok()
             };
-            self.unanalysed = match (modified(CORRECTIONS), modified(CUTS)) {
+            let toml_modified = std::fs::metadata(&self.toml)
+                .and_then(|m| m.modified())
+                .ok();
+            self.unanalysed = match (modified(CORRECTIONS).max(toml_modified), modified(CUTS)) {
                 (Some(c), Some(k)) => c > k,
                 _ => false,
             };
@@ -166,7 +180,38 @@ impl Experiment {
 
     fn save_settings(&mut self) {
         match experiments::write_settings(&self.toml, &self.settings) {
-            Ok(()) => self.settings_error = None,
+            Ok(()) => {
+                self.settings_error = None;
+                self.unanalysed |= self.cuts.is_some();
+            }
+            Err(err) => self.settings_error = Some(format!("{err:#}")),
+        }
+    }
+
+    /// The highest seedling number, once analysed.
+    pub fn max_seedling(&self) -> Option<usize> {
+        self.cuts
+            .as_ref()
+            .and_then(|c| c.seedlings.iter().map(|s| s.number).max())
+    }
+
+    /// What the seedling fields mean, and the notices about them.
+    pub fn resolve_fields(&self) -> (Picked, Vec<seedlings::Notice>) {
+        seedlings::resolve(&self.fields, self.max_seedling())
+    }
+
+    /// Save the seedling fields to plate.toml, unless something blocks.
+    pub fn save_picked(&mut self) {
+        let (p, notes) = self.resolve_fields();
+        if notes.iter().any(|n| n.level == Level::Block) || p == self.picked {
+            return;
+        }
+        match experiments::write_picked(&self.toml, &p) {
+            Ok(()) => {
+                self.picked = p;
+                self.settings_error = None;
+                self.unanalysed |= self.cuts.is_some();
+            }
             Err(err) => self.settings_error = Some(format!("{err:#}")),
         }
     }
@@ -504,6 +549,10 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     }
     ui.small(format!("All other settings: {}", e.toml.display()));
 
+    ui.add_space(8.0);
+    ui.separator();
+    seedling_panel(ui, e);
+
     // Corrections
     if e.cuts.is_some() {
         ui.add_space(8.0);
@@ -605,7 +654,7 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     } else if e.unanalysed {
         ui.colored_label(
             egui::Color32::from_rgb(0, 200, 240),
-            "Corrections changed: run the analysis to use them.",
+            "Changes since the last analysis: run it to use them.",
         );
     } else if e.cuts.is_none() && !e.frames.is_empty() {
         ui.small("Not analysed yet: run the analysis to see the seedlings.");
@@ -613,7 +662,14 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
         ui.small("Choose the photo folder first.");
     }
     ui.add_space(4.0);
-    let can_run = !e.frames.is_empty() && !e.running();
+    let blocked = e.resolve_fields().1.iter().any(|n| n.level == Level::Block);
+    if blocked {
+        ui.colored_label(
+            egui::Color32::from_rgb(230, 80, 60),
+            "Fix the seedlings and groups first [see above].",
+        );
+    }
+    let can_run = !e.frames.is_empty() && !e.running() && !blocked;
     let label = if e.running() {
         "Analysing..."
     } else if e.cuts.is_none() {
@@ -651,6 +707,87 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
             let _ = open_folder(d);
         }
     }
+}
+
+/// Colour of group `i` in the photo, as in the graphs.
+pub fn group_colour(i: usize) -> egui::Color32 {
+    let c = hypoquantyl::plot::SERIES_COLOURS[i % hypoquantyl::plot::SERIES_COLOURS.len()];
+    egui::Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// Which seedlings to analyse, and the groups.
+fn seedling_panel(ui: &mut egui::Ui, e: &mut Experiment) {
+    egui::CollapsingHeader::new(egui::RichText::new("Seedlings and groups").strong())
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.small("Seedling numbers as in the photo, separated by commas, e.g. 3, 4, 15. Saved when you press Enter or click elsewhere.");
+            ui.add_space(4.0);
+            let enabled = !e.running();
+            let mut save = false;
+            let field = |ui: &mut egui::Ui, text: &mut String, hint: &str, w: f32| {
+                ui.add_enabled(
+                    enabled,
+                    egui::TextEdit::singleline(text).hint_text(hint).desired_width(w),
+                )
+                .lost_focus()
+            };
+            egui::Grid::new("include").num_columns(2).show(ui, |ui| {
+                ui.label("Only these");
+                save |= field(ui, &mut e.fields.include, "empty: all", ui.available_width());
+                ui.end_row();
+                ui.label("Leave out");
+                save |= field(ui, &mut e.fields.exclude, "e.g. 2, 9", ui.available_width());
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            ui.label("Groups");
+            let mut remove = None;
+            for (i, g) in e.fields.groups.iter_mut().enumerate() {
+                // Name and Remove, then the numbers below
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r.shrink2(egui::vec2(0.0, 4.0)), 2.0, group_colour(i));
+                    save |= field(ui, &mut g.name, "group name, e.g. Col-0", ui.available_width() - 70.0);
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Remove").small())
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add_space(18.0);
+                    save |= field(ui, &mut g.numbers, "seedlings, e.g. 3, 4, 5", ui.available_width());
+                });
+                ui.add_space(2.0);
+            }
+            if let Some(i) = remove {
+                e.fields.groups.remove(i);
+                save = true;
+            }
+            if ui
+                .add_enabled(enabled, egui::Button::new("Add group"))
+                .clicked()
+            {
+                e.fields.groups.push(Default::default());
+            }
+            for n in e.resolve_fields().1 {
+                let c = match n.level {
+                    Level::Block => egui::Color32::from_rgb(230, 80, 60),
+                    Level::Warn => egui::Color32::from_rgb(230, 160, 60),
+                    Level::Info => egui::Color32::from_gray(170),
+                };
+                let text = if n.level == Level::Block {
+                    format!("{} Not saved.", n.text)
+                } else {
+                    n.text
+                };
+                ui.add(egui::Label::new(egui::RichText::new(text).small().color(c)).wrap());
+            }
+            if save {
+                e.save_picked();
+            }
+        });
 }
 
 fn open_folder(dir: &Path) -> std::io::Result<()> {

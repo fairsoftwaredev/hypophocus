@@ -4,4 +4,5 @@ pub mod app;
 pub mod data;
 pub mod experiments;
 pub mod platform;
+pub mod seedlings;
 pub mod viewer;
