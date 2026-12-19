@@ -154,7 +154,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     // Space held: dragging always moves the photo, never a cut point
     let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
 
-    // Scrolling moves [Shift + scroll: sideways], pinch or Ctrl/Cmd +
+    // Scrolling moves [Shift + scroll: sideways], pinch or Cmd/Ctrl +
     // scroll zooms around the pointer, a two-finger swipe moves
     if resp.hovered() {
         let (scroll, zd, pointer) =

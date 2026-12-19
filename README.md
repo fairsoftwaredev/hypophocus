@@ -280,6 +280,18 @@ and dot as decimal separator.
 cargo test --release
 ```
 
+Rules for the app [`gui/`]:
+
+- **Key names follow the computer:** any text that names a modifier key
+  takes it from `gui/src/platform.rs` [`COMMAND`: Cmd on a Mac, Ctrl on
+  Windows and Linux; `ALT`: Option on a Mac, Alt elsewhere; `DELETE`].
+  Never write "Ctrl", "Cmd", "Alt" or "Option" into a text directly.
+- **Plain ASCII text only** for now: the bundled font has no arrows or
+  other symbols, and they show as empty boxes.
+- The screenshot test [`gui/tests/screens.rs`, ignored by default] also
+  checks the mouse and keyboard controls; see the top of that file for
+  how to run it.
+
 ## Origin
 
 `hq` grew out of a Rust port of [HypoQuantyl](https://github.com/jbustamante35/hypoquantyl)

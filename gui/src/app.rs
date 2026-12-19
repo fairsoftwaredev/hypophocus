@@ -559,18 +559,19 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         }
         ui.add_space(4.0);
         ui.collapsing("How to correct", |ui| {
-            ui.small(
+            use crate::platform::{COMMAND, DELETE};
+            ui.small(format!(
                 "- Drag a dot to where the hypocotyl really starts or ends.\n\
                  - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
                  - White: found automatically. Cyan: corrected by you.\n\
-                 - Right-click a cyan dot, or point at it and press Delete, to undo.\n\
+                 - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
                  - Up/down arrow keys: previous/next seedling.\n\
                  - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
-                 - Ctrl/Cmd + scroll, or pinch, to zoom.\n\
+                 - {COMMAND} + scroll, or pinch, to zoom.\n\
                  - Hold Space and drag to move, even over a dot.\n\
-                 - Then press \"Re-run analysis\" at the bottom.",
-            );
+                 - Then press \"Re-run analysis\" at the bottom."
+            ));
         });
     }
 }
