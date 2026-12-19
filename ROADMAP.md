@@ -62,9 +62,13 @@ The GUI should let the user:
   colours are the same as in the plots (`groups_overlay.png`), so a group
   looks the same in the GUI and in the graphs.
 
-First step: write the detected cut points to a file that `hq plate` can read
-back, so the GUI only has to edit files the command already understands
-(cut points, `select`, `exclude`, `[groups]`).
+Done as the first step: every run writes the cut points to `cuts.json`
+(automatic and corrected), and reads corrections from
+`cut_corrections.json`, which it never overwrites; `hq clear-cuts` deletes
+all of them, those of one photo, or a single one. The GUI edits that file
+and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hq run`.
+For dragging a point past the current cut, the GUI will also need each
+frame's whole detected midline (before cutting), which no file holds yet.
 
 ## Other open items
 

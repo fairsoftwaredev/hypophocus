@@ -12,6 +12,7 @@
 //! number for the next run. The same images and detection settings give
 //! the same numbers.
 
+pub mod cuts;
 pub mod detect;
 pub mod filters;
 pub mod fit;
@@ -578,26 +579,95 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
 
     // 2. Tracking and numbers
     let mut tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
-    if p.cut_root {
-        track::cut_at_junctions(&mut tracks, p.pix_per_mm);
-        let cut = tracks
-            .iter()
-            .filter(|t| t.frames.iter().flatten().any(|d| d.junction.is_some()))
-            .count();
+    // Cuts, automatic and corrected by hand [cuts::CORRECTIONS]
+    let cfile = cfg.result_dir().join(cuts::CORRECTIONS);
+    let corr = cuts::Corrections::load(&cfile)?.unwrap_or_default();
+    let names: Vec<String> = frames
+        .iter()
+        .map(|f| cuts::image_name(&f.to_string_lossy()))
+        .collect();
+    if !corr.corrections.is_empty() {
         log(format!(
-            "root-shoot junction found for {cut} of {} seedlings",
+            "{} cut corrections from {}",
+            corr.corrections.len(),
+            cfile.display()
+        ));
+        for c in &corr.corrections {
+            if !names.contains(&c.image) {
+                log(format!(
+                    "  warning: correction for image {} ignored: no such image",
+                    c.image
+                ));
+            } else if c.seedling == 0 || c.seedling > tracks.len() {
+                log(format!(
+                    "  warning: correction for seedling {} in {} ignored: no such seedling",
+                    c.seedling, c.image
+                ));
+            }
+        }
+    }
+    let manual = |number: usize, f: usize, end: cuts::End| corr.get(&names[f], number, end);
+    let mut skipped = Vec::new();
+    track::cut_at_junctions(&mut tracks, p.pix_per_mm, p.cut_root, &manual, &mut skipped);
+    track::cut_at_cotyledons(
+        &mut tracks,
+        p.pix_per_mm,
+        p.cut_cotyledons,
+        &manual,
+        &mut skipped,
+    );
+    for (number, f, end, why) in &skipped {
+        log(format!(
+            "  warning: {} cut correction for seedling {number} in {} ignored: {why}",
+            if *end == cuts::End::Top {
+                "top"
+            } else {
+                "bottom"
+            },
+            names[*f]
+        ));
+    }
+    let count = |end: cuts::End| {
+        tracks
+            .iter()
+            .filter(|t| {
+                t.frames.iter().flatten().any(|d| {
+                    let c = if end == cuts::End::Top {
+                        d.top_cut
+                    } else {
+                        d.bottom_cut
+                    };
+                    c.is_some_and(|c| !c.corrected)
+                })
+            })
+            .count()
+    };
+    if p.cut_root {
+        log(format!(
+            "root-shoot junction found for {} of {} seedlings",
+            count(cuts::End::Bottom),
             tracks.len()
         ));
     }
     if p.cut_cotyledons {
-        track::cut_at_cotyledons(&mut tracks);
-        let cut = tracks
-            .iter()
-            .filter(|t| t.frames.iter().flatten().any(|d| d.cotyledons.is_some()))
-            .count();
         log(format!(
-            "cotyledons cut off for {cut} of {} seedlings",
+            "cotyledons cut off for {} of {} seedlings",
+            count(cuts::End::Top),
             tracks.len()
+        ));
+    }
+    let used: usize = tracks
+        .iter()
+        .flat_map(|t| t.frames.iter().flatten())
+        .map(|d| {
+            d.top_cut.is_some_and(|c| c.corrected) as usize
+                + d.bottom_cut.is_some_and(|c| c.corrected) as usize
+        })
+        .sum();
+    if !corr.corrections.is_empty() {
+        log(format!(
+            "{used} of {} cut corrections used",
+            corr.corrections.len()
         ));
     }
     log(format!(

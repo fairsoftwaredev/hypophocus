@@ -86,6 +86,46 @@ The numbers stay the same as long as the images and the `[detection]` and
 `[tracking]` settings stay the same: rows from the top, left to right in a
 row.
 
+## Correcting the cut points by hand
+
+Each midline is cut twice: at the top below the cotyledons, and at the
+bottom at the root-shoot junction. In `overview.png` [and `previews/`] a
+white dot marks a cut point found automatically, and a cyan dot one
+corrected by hand, with a white ring where the automatic one was.
+`cuts.json` lists every cut point of every seedling and frame.
+
+Corrections go into `cut_corrections.json` in the output folder [a GUI to
+set them is planned; until then by hand]:
+
+```json
+{
+  "version": 1,
+  "corrections": [
+    { "image": "DSC_0079", "seedling": 14, "cut": "top", "x": 1313.2, "y": 974.0 },
+    { "image": "DSC_0079", "seedling": 14, "cut": "bottom", "x": 1361.7, "y": 1356.8 }
+  ]
+}
+```
+
+- `image` is the photo's name without extension, `seedling` its number in
+  `overview.png`, `cut` `top` or `bottom`, and `x`, `y` a point in the
+  full-size photo [pixels, as in `cuts.json`].
+- The next `hq run` finds the file by itself and cuts that frame's midline
+  at its point nearest to `x`, `y`. Only that frame changes; the other
+  frames keep their automatic cut. Corrections apply even with
+  `cut_root` / `cut_cotyledons` off.
+- A point more than 1 mm from that seedling's midline is ignored with a
+  warning [e.g. when changed settings have renumbered the seedlings].
+- `hq run` only reads the file and never overwrites it.
+- To delete corrections:
+
+  ```bash
+  hq clear-cuts plate.toml                                       # all
+  hq clear-cuts plate.toml --image DSC_0079                      # one photo
+  hq clear-cuts plate.toml --seedling 14                         # one seedling, every photo
+  hq clear-cuts plate.toml --image DSC_0079 --seedling 14 --cut top   # one point
+  ```
+
 ## The fitted curves
 
 - **Growth curve** [HypoQuantyl's], through the velocity v [mm / h] at
@@ -175,7 +215,7 @@ and dot as decimal separator.
 
 | file | content |
 |---|---|
-| `overview.png` | first and last frame, numbered midlines |
+| `overview.png` | first and last frame, numbered midlines and cut points |
 | `previews/` | every frame with its midlines [`previews = true`] |
 | `seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth |
 | `lengths.csv` | midline length [mm] per seedling and frame |
@@ -192,6 +232,8 @@ and dot as decimal separator.
 | `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, a colour per group |
 | `results.json` | the settings and every number above |
 | `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
+| `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is |
+| `cut_corrections.json` | your corrections [never written by `hq run`; see above] |
 
 ## Development
 

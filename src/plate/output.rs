@@ -23,6 +23,8 @@
 //!   `group_<name>.png` and `groups_overlay.png` [all groups in one figure]
 //! - `results.json`: settings and all numbers; `midlines.json`: every
 //!   seedling's midline per frame [x, y pixels, base to apex]
+//! - `cuts.json`: every cut point per seedling and frame [super::cuts];
+//!   `overview.png` marks them [white: automatic, cyan: corrected by hand]
 
 use super::fit::{
     bending_curve, bending_summary, growth_curve, growth_summary, BendingSummary, Fit,
@@ -44,6 +46,7 @@ const GREY: [u8; 3] = [140, 140, 140];
 const BROWN: [u8; 3] = [150, 85, 40];
 const YELLOW: [u8; 3] = [255, 230, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
+const CYAN: [u8; 3] = [0, 220, 255];
 
 fn colour(u: &Use) -> [u8; 3] {
     match u {
@@ -89,6 +92,19 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
             } else {
                 pic.dashed(&pts, 3.0, colour(u), 8.0);
             }
+            if found.is_some() {
+                for c in [d.top_cut, d.bottom_cut].iter().flatten() {
+                    let at = |q: [f64; 2]| (x0 + q[1] / 2.0, q[0] / 2.0);
+                    if c.corrected {
+                        if let Some(a) = c.auto {
+                            pic.ring(at(a), 5.0, 1.5, WHITE);
+                        }
+                        pic.dot(at(c.at), 6.0, CYAN);
+                    } else {
+                        pic.dot(at(c.at), 4.0, WHITE);
+                    }
+                }
+            }
             pic.label(
                 &t.number.to_string(),
                 pts[0][0] + 6.0,
@@ -117,7 +133,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
     let get = |f: usize| r.previews.iter().find(|p| p.0 == f);
     if let (Some(a), Some(b)) = (get(0), get(nf - 1)) {
         let gap = 20;
-        let mut pic = Picture::new(a.1 + gap + b.1, a.2.max(b.2) + 50)?;
+        let mut pic = Picture::new(a.1 + gap + b.1, a.2.max(b.2) + 90)?;
         pic.grey(0, 0, a.1, a.2, &a.3);
         pic.grey(a.1 + gap, 0, b.1, b.2, &b.3);
         draw_frame(&mut pic, r, 0, 0.0, hpf);
@@ -126,6 +142,13 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
             "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
             20.0,
             (a.2.max(b.2) + 8) as f64,
+            28.0,
+            WHITE,
+        );
+        pic.label(
+            "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]    cyan dot: cut point corrected by hand [white ring: the automatic one; see cuts.json]",
+            20.0,
+            (a.2.max(b.2) + 48) as f64,
             28.0,
             WHITE,
         );
@@ -505,7 +528,54 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             "seedlings": mids,
         }))?,
     )?;
+    write_cuts(r, &dir)?;
     Ok(dir)
+}
+
+/// Every cut point of every seedling and frame [super::cuts]: where it was
+/// cut, where the automatic detection would have cut, and whether it was
+/// corrected by hand.
+fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
+    let r1 = |v: f64| (v * 10.0).round() / 10.0;
+    let xy = |q: [f64; 2]| json!({ "x": r1(q[1]), "y": r1(q[0]) });
+    let point = |c: &Option<super::detect::CutPoint>| match c {
+        None => Value::Null,
+        Some(c) => json!({
+            "x": r1(c.at[1]),
+            "y": r1(c.at[0]),
+            "source": if c.corrected { "corrected" } else { "auto" },
+            "auto": c.auto.map_or(Value::Null, xy),
+        }),
+    };
+    let seedlings: Vec<Value> = r
+        .tracks
+        .iter()
+        .map(|t| {
+            let frames: Vec<Value> = t
+                .frames
+                .iter()
+                .zip(&r.frames)
+                .map(|(d, f)| match d {
+                    None => Value::Null,
+                    Some(d) => json!({
+                        "image": frame_name(f),
+                        "top": point(&d.top_cut),
+                        "bottom": point(&d.bottom_cut),
+                    }),
+                })
+                .collect();
+            json!({ "seedling": t.number, "frames": frames })
+        })
+        .collect();
+    write(
+        &dir.join(super::cuts::CUTS),
+        &serde_json::to_string_pretty(&json!({
+            "version": 1,
+            "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [or seedling not found in that frame]. source: auto or corrected [from cut_corrections.json]; auto: where the automatic detection would have cut. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+            "corrections_file": super::cuts::CORRECTIONS,
+            "seedlings": seedlings,
+        }))?,
+    )
 }
 
 /// A map: a row per distance from the apex, a column per time [hours].

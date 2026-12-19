@@ -17,6 +17,12 @@ Usage:
       overview.png [numbered midlines], CSV tables, figures and
       results.json into the output folder [see the settings].
       --threads N   use N threads [default: all cores]
+      Cut points corrected by hand are read from cut_corrections.json in
+      the output folder; the cut points used go to cuts.json.
+  hq clear-cuts <plate.toml> [--image NAME] [--seedling N] [--cut top|bottom]
+      Delete cut corrections from cut_corrections.json: all of them, or
+      only those matching every option given, e.g. --image DSC_0079 for
+      one photo, or --image DSC_0079 --seedling 14 --cut top for one point.
   hq --version
 
 [hq plate ... works as before: hq plate init, hq plate <plate.toml>]
@@ -34,6 +40,7 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("run") => run_plate(&args[1..]),
         Some("init") => init(&args[1..]),
+        Some("clear-cuts") => clear_cuts(&args[1..]),
         // The command's earlier name
         Some("plate") => run_plate(&args[1..]),
         Some("--version") | Some("-V") => {
@@ -59,10 +66,59 @@ fn init(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn clear_cuts(args: &[String]) -> Result<()> {
+    use hypoquantyl::plate::{cuts, PlateConfig};
+    let (mut file, mut image, mut seedling, mut cut) = (None, None, None, None);
+    let mut i = 0;
+    while i < args.len() {
+        let value = || {
+            args.get(i + 1)
+                .with_context(|| format!("{} needs a value", args[i]))
+        };
+        match args[i].as_str() {
+            "--image" => image = Some(value()?.clone()),
+            "--seedling" => {
+                seedling = Some(
+                    value()?
+                        .parse::<usize>()
+                        .context("--seedling needs a number")?,
+                )
+            }
+            "--cut" => cut = Some(value()?.parse::<cuts::End>()?),
+            a if file.is_none() && !a.starts_with("--") => {
+                file = Some(a.to_string());
+                i += 1;
+                continue;
+            }
+            a => bail!("unexpected argument '{a}'\n\n{USAGE}"),
+        }
+        i += 2;
+    }
+    let Some(file) = file else {
+        bail!("clear-cuts needs the settings file\n\n{USAGE}")
+    };
+    let cfg = PlateConfig::load(std::path::Path::new(&file))?;
+    let path = cfg.result_dir().join(cuts::CORRECTIONS);
+    let Some(mut c) = cuts::Corrections::load(&path)? else {
+        println!("No corrections: {} does not exist", path.display());
+        return Ok(());
+    };
+    let n = c.remove(image.as_deref(), seedling, cut);
+    c.save(&path)?;
+    println!(
+        "Deleted {n} cut correction(s), {} left in {}",
+        c.corrections.len(),
+        path.display()
+    );
+    Ok(())
+}
+
 fn run_plate(args: &[String]) -> Result<()> {
     use hypoquantyl::plate::{output::write_all, run, PlateConfig};
-    if args.first().map(String::as_str) == Some("init") {
-        return init(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("init") => return init(&args[1..]),
+        Some("clear-cuts") => return clear_cuts(&args[1..]),
+        _ => {}
     }
     let mut file = None;
     let mut threads = 0usize;

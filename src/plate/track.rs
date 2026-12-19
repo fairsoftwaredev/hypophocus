@@ -8,7 +8,8 @@
 //! from the top, left to right in each row, so the same images and
 //! settings always give the same numbers.
 
-use super::detect::{arc_len, Detection};
+use super::cuts::{nearest, End};
+use super::detect::{arc_len, CutPoint, Detection};
 use super::filters::nanmedian;
 
 /// One seedling through the frames: its detection in each frame [None
@@ -19,13 +20,36 @@ pub struct Track {
     pub frames: Vec<Option<Detection>>,
 }
 
+/// A cut point set by hand for a seedling [number], frame and end [row,
+/// col], if any.
+pub type Manual<'a> = dyn Fn(usize, usize, End) -> Option<[f64; 2]> + 'a;
+
+/// A correction that could not be used: seedling number, frame, end, why.
+pub type Skipped = (usize, usize, End, &'static str);
+
+/// Where a correction cuts `d`: its point of `d.path` nearest to `p`, or
+/// why it can't be used.
+fn corrected(d: &Detection, p: [f64; 2], ppm: f64) -> Result<usize, &'static str> {
+    match nearest(&d.path, p, 0) {
+        Some((i, dist)) if dist <= ppm => Ok(i),
+        _ => Err("more than 1 mm from the midline"),
+    }
+}
+
 /// End every midline of a seedling where its hypocotyl meets the root.
 /// The seed coat stays where it is on the agar, so the junction is the
 /// median of where it was seen; each frame's midline is cut at its point
 /// nearest to that [or at the frame's own junction when the line has moved
 /// away from it]. Seedlings whose junction was seen in too few frames keep
-/// their whole lines.
-pub fn cut_at_junctions(tracks: &mut [Track], ppm: f64) {
+/// their whole lines. A correction by hand replaces the cut in its frame
+/// [also with `auto` off].
+pub fn cut_at_junctions(
+    tracks: &mut [Track],
+    ppm: f64,
+    auto: bool,
+    manual: &Manual,
+    skipped: &mut Vec<Skipped>,
+) {
     for t in tracks {
         let seen: Vec<[f64; 2]> = t
             .frames
@@ -33,34 +57,53 @@ pub fn cut_at_junctions(tracks: &mut [Track], ppm: f64) {
             .flatten()
             .filter_map(|d| d.junction.map(|j| d.path[j]))
             .collect();
-        if seen.len() < 3.max(t.found() / 4) {
-            for d in t.frames.iter_mut().flatten() {
-                d.junction = None;
-            }
-            continue;
-        }
-        let med = [
-            nanmedian(&seen.iter().map(|q| q[0]).collect::<Vec<_>>()),
-            nanmedian(&seen.iter().map(|q| q[1]).collect::<Vec<_>>()),
-        ];
-        for d in t.frames.iter_mut().flatten() {
+        let med = if auto && seen.len() >= 3.max(t.found() / 4) {
+            Some([
+                nanmedian(&seen.iter().map(|q| q[0]).collect::<Vec<_>>()),
+                nanmedian(&seen.iter().map(|q| q[1]).collect::<Vec<_>>()),
+            ])
+        } else {
+            None
+        };
+        for (f, slot) in t.frames.iter_mut().enumerate() {
+            let Some(d) = slot else { continue };
             let n = d.path.len();
-            let from = d.ext + (n - d.ext) / 3;
-            let near = (from..n)
-                .map(|i| (i, (d.path[i][0] - med[0]).hypot(d.path[i][1] - med[1])))
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            let k = match near {
-                Some((i, dist)) if dist <= ppm => Some(i),
-                _ => d.junction,
-            };
-            d.junction = k;
-            if let Some(k) = k {
-                if k + 1 >= d.ext + 10 && k + 1 < n {
-                    d.path.truncate(k + 1);
-                    d.width.truncate(k + 1);
-                    d.contrast.truncate(k + 1);
-                    d.length = arc_len(&d.path);
+            // Automatic
+            let k_auto = med.and_then(|med| {
+                let from = d.ext + (n - d.ext) / 3;
+                match nearest(&d.path, med, from) {
+                    Some((i, dist)) if dist <= ppm => Some(i),
+                    _ => d.junction,
                 }
+            });
+            if auto {
+                d.junction = k_auto;
+            }
+            let k_auto = k_auto.filter(|&k| k + 1 >= d.ext + 10 && k + 1 < n);
+            // By hand
+            let mut k = k_auto;
+            let mut by_hand = false;
+            if let Some(p) = manual(t.number, f, End::Bottom) {
+                match corrected(d, p, ppm) {
+                    Ok(i) if i + 1 >= d.ext + 10 => {
+                        k = Some(i);
+                        by_hand = true;
+                    }
+                    Ok(_) => skipped.push((t.number, f, End::Bottom, "too close to the apex")),
+                    Err(why) => skipped.push((t.number, f, End::Bottom, why)),
+                }
+            }
+            let Some(k) = k else { continue };
+            d.bottom_cut = Some(CutPoint {
+                at: d.path[k],
+                auto: k_auto.map(|i| d.path[i]),
+                corrected: by_hand,
+            });
+            if k + 1 < n {
+                d.path.truncate(k + 1);
+                d.width.truncate(k + 1);
+                d.contrast.truncate(k + 1);
+                d.length = arc_len(&d.path);
             }
         }
     }
@@ -72,8 +115,15 @@ pub fn cut_at_junctions(tracks: &mut [Track], ppm: f64) {
 /// is that close; measured from the base, which is fixed at the root-shoot
 /// junction, because where the line's top starts varies from frame to
 /// frame]. Seedlings whose cotyledons were seen in too few frames keep
-/// their whole tops.
-pub fn cut_at_cotyledons(tracks: &mut [Track]) {
+/// their whole tops. A correction by hand replaces the cut in its frame
+/// [also with `auto` off].
+pub fn cut_at_cotyledons(
+    tracks: &mut [Track],
+    ppm: f64,
+    auto: bool,
+    manual: &Manual,
+    skipped: &mut Vec<Skipped>,
+) {
     const HALF_WINDOW: usize = 3;
     for t in tracks {
         let seen: Vec<Option<f64>> = t
@@ -87,44 +137,67 @@ pub fn cut_at_cotyledons(tracks: &mut [Track]) {
             })
             .collect();
         let all: Vec<f64> = seen.iter().flatten().copied().collect();
-        if all.len() < 3.max(t.found() / 3) {
-            for d in t.frames.iter_mut().flatten() {
-                d.cotyledons = None;
-            }
-            continue;
-        }
-        let overall = nanmedian(&all);
+        let enough = auto && all.len() >= 3.max(t.found() / 3);
+        let overall = if enough { nanmedian(&all) } else { f64::NAN };
         let nf = t.frames.len();
         for (f, slot) in t.frames.iter_mut().enumerate() {
             let Some(d) = slot else { continue };
-            let near: Vec<f64> = seen[f.saturating_sub(HALF_WINDOW)..(f + HALF_WINDOW + 1).min(nf)]
-                .iter()
-                .flatten()
-                .copied()
-                .collect();
-            let k = match d.cotyledons {
-                // Seen in this frame: cut there
-                Some(k) => k,
-                None => {
-                    let keep = if near.is_empty() {
-                        overall
-                    } else {
-                        nanmedian(&near)
-                    };
-                    // First point with at most `keep` of the line below it
-                    let cut = d.length - keep;
-                    let mut acc = 0.0;
-                    let mut k = 0;
-                    while k + 1 < d.path.len() && acc < cut {
-                        let (a, b) = (d.path[k], d.path[k + 1]);
-                        acc += ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-                        k += 1;
+            // Automatic
+            let k_auto = if !enough {
+                None
+            } else {
+                Some(match d.cotyledons {
+                    // Seen in this frame: cut there
+                    Some(k) => k,
+                    None => {
+                        let near: Vec<f64> = seen
+                            [f.saturating_sub(HALF_WINDOW)..(f + HALF_WINDOW + 1).min(nf)]
+                            .iter()
+                            .flatten()
+                            .copied()
+                            .collect();
+                        let keep = if near.is_empty() {
+                            overall
+                        } else {
+                            nanmedian(&near)
+                        };
+                        // First point with at most `keep` of the line below it
+                        let cut = d.length - keep;
+                        let mut acc = 0.0;
+                        let mut k = 0;
+                        while k + 1 < d.path.len() && acc < cut {
+                            let (a, b) = (d.path[k], d.path[k + 1]);
+                            acc += ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                            k += 1;
+                        }
+                        k
                     }
-                    k
-                }
-            };
-            if k == 0 || d.path.len() < k + 10 {
+                })
+            }
+            .filter(|&k| k > 0 && d.path.len() >= k + 10);
+            if auto {
                 d.cotyledons = None;
+            }
+            // By hand
+            let mut k = k_auto;
+            let mut by_hand = false;
+            if let Some(p) = manual(t.number, f, End::Top) {
+                match corrected(d, p, ppm) {
+                    Ok(i) if d.path.len() >= i + 10 => {
+                        k = Some(i);
+                        by_hand = true;
+                    }
+                    Ok(_) => skipped.push((t.number, f, End::Top, "too close to the base")),
+                    Err(why) => skipped.push((t.number, f, End::Top, why)),
+                }
+            }
+            let Some(k) = k else { continue };
+            d.top_cut = Some(CutPoint {
+                at: d.path[k],
+                auto: k_auto.map(|i| d.path[i]),
+                corrected: by_hand,
+            });
+            if k == 0 {
                 continue;
             }
             d.path.drain(..k);
@@ -333,6 +406,81 @@ fn number(tracks: &mut Vec<Track>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A track of `nf` frames, each a straight vertical line of 100
+    /// points [apex first, a point per pixel] with no cut found.
+    fn straight(nf: usize) -> Track {
+        let path: Vec<[f64; 2]> = (0..100).map(|i| [i as f64, 50.0]).collect();
+        let d = Detection {
+            length: arc_len(&path),
+            width: vec![5.0; 100],
+            contrast: vec![1.0; 100],
+            path,
+            ext: 0,
+            c: 1.0,
+            w: 5.0,
+            xres: 0.0,
+            dx: 0.0,
+            dy: 99.0,
+            bg: 0.0,
+            border: false,
+            junction: None,
+            cotyledons: None,
+            top_cut: None,
+            bottom_cut: None,
+            reject: String::new(),
+        };
+        Track {
+            number: 1,
+            frames: vec![Some(d); nf],
+        }
+    }
+
+    #[test]
+    fn corrections_cut_only_their_frame() {
+        let mut t = vec![straight(3)];
+        // frame 1: top at row 20, bottom at row 80 [3 px off the line];
+        // frame 2: a point far from the line
+        let manual = |n: usize, f: usize, e: End| match (n, f, e) {
+            (1, 1, End::Top) => Some([20.0, 52.0]),
+            (1, 1, End::Bottom) => Some([80.0, 47.0]),
+            (1, 2, End::Top) => Some([50.0, 90.0]),
+            _ => None,
+        };
+        let mut skipped = Vec::new();
+        cut_at_junctions(&mut t, 30.0, true, &manual, &mut skipped);
+        cut_at_cotyledons(&mut t, 30.0, true, &manual, &mut skipped);
+        let f = &t[0].frames;
+        // untouched frames keep the whole line
+        assert_eq!(f[0].as_ref().unwrap().path.len(), 100);
+        assert!(f[0].as_ref().unwrap().top_cut.is_none());
+        // the corrected frame: rows 20 to 80
+        let d = f[1].as_ref().unwrap();
+        assert_eq!(d.path.first().unwrap()[0], 20.0);
+        assert_eq!(d.path.last().unwrap()[0], 80.0);
+        let top = d.top_cut.unwrap();
+        assert!(top.corrected && top.auto.is_none() && top.at == [20.0, 50.0]);
+        assert!(d.bottom_cut.unwrap().corrected);
+        // the far point is skipped
+        assert_eq!(
+            skipped,
+            vec![(1, 2, End::Top, "more than 1 mm from the midline")]
+        );
+        assert_eq!(f[2].as_ref().unwrap().path.len(), 100);
+    }
+
+    #[test]
+    fn corrections_apply_with_automatic_cuts_off() {
+        let mut t = vec![straight(1)];
+        let manual = |_: usize, _: usize, e: End| (e == End::Top).then_some([30.0, 50.0]);
+        let mut skipped = Vec::new();
+        cut_at_junctions(&mut t, 30.0, false, &manual, &mut skipped);
+        cut_at_cotyledons(&mut t, 30.0, false, &manual, &mut skipped);
+        let d = t[0].frames[0].as_ref().unwrap();
+        assert_eq!(d.path.len(), 70);
+        assert!(d.bottom_cut.is_none());
+        assert!(skipped.is_empty());
+    }
 
     #[test]
     fn hungarian_small() {

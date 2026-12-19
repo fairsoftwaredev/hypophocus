@@ -760,6 +760,35 @@ impl Picture {
         );
     }
 
+    /// A filled circle of radius `r` around (x, y), with a dark edge.
+    pub fn dot(&mut self, (x, y): (f64, f64), r: f64, c: [u8; 3]) {
+        self.disc(x, y, r + 1.5, BLACK);
+        self.disc(x, y, r, c);
+    }
+
+    /// A circle line of radius `r` and width `w` around (x, y).
+    pub fn ring(&mut self, (x, y): (f64, f64), r: f64, w: f64, c: [u8; 3]) {
+        let n = (r * 8.0).ceil().max(12.0) as usize;
+        let pts: Vec<[f64; 2]> = (0..=n)
+            .map(|i| {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                [x + r * a.cos(), y + r * a.sin()]
+            })
+            .collect();
+        self.polyline(&pts, w, c);
+    }
+
+    fn disc(&mut self, x: f64, y: f64, r: f64, c: [u8; 3]) {
+        let k = r.ceil() as i64;
+        for dy in -k..=k {
+            for dx in -k..=k {
+                if ((dx * dx + dy * dy) as f64) <= r * r {
+                    self.cv.put(x.round() as i64 + dx, y.round() as i64 + dy, c);
+                }
+            }
+        }
+    }
+
     pub fn save(&self, path: &Path) -> Result<()> {
         self.cv.save(path)
     }

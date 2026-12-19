@@ -40,8 +40,24 @@ pub struct Detection {
     pub junction: Option<usize>,
     /// First point below the cotyledons [index into `path`], when seen
     pub cotyledons: Option<usize>,
+    /// Where the midline was cut below the cotyledons [top] and at the
+    /// root-shoot junction [bottom], when it was
+    pub top_cut: Option<CutPoint>,
+    pub bottom_cut: Option<CutPoint>,
     /// Why it was rejected ["" = kept]
     pub reject: String,
+}
+
+/// A point where a midline was cut [row, col full-size pixels].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CutPoint {
+    /// Where it was cut
+    pub at: [f64; 2],
+    /// Where the automatic detection would have cut [None: it found no
+    /// place, or is switched off]
+    pub auto: Option<[f64; 2]>,
+    /// `at` comes from a correction by hand
+    pub corrected: bool,
 }
 
 /// Arc length of a path.
@@ -627,6 +643,8 @@ fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>)
         border: false,
         junction: None,
         cotyledons: None,
+        top_cut: None,
+        bottom_cut: None,
         reject: String::new(),
     }
 }
