@@ -1,6 +1,8 @@
 //! `timelapse/` in the output folder: an animated GIF per seedling
 //! [`seedling_<n>.gif`] and per group [`group_<name>.gif`, up to 3
-//! seedlings a row], the analysed midline and cut points drawn on.
+//! seedlings a row]: the plants only, with the seedling number and hour
+//! [`plot.timelapse_labels`] and, if asked for, the analysed midline and
+//! cut points [`plot.timelapse_midlines`].
 
 use super::output::{colour, BROWN, CYAN, ORANGE, RED, WHITE, YELLOW};
 use super::{Clip, PlateConfig, PlateResult};
@@ -23,14 +25,22 @@ const ACCENTS: [[u8; 3]; 6] = [RED, ORANGE, BROWN, YELLOW, CYAN, WHITE];
 /// An RGB picture: width, height, pixels row by row.
 type Rgb = (usize, usize, Vec<[u8; 3]>);
 
-/// Seedling `k` in frame `f`, drawn on its clip; `title` on top.
-fn seedling_frame(r: &PlateResult, k: usize, c: &Clip, f: usize, title: &str) -> Result<Rgb> {
+/// Seedling `k` in frame `f` on its clip: its midline and cut points
+/// with `midlines`, `title` on top [none: empty].
+fn seedling_frame(
+    r: &PlateResult,
+    k: usize,
+    c: &Clip,
+    f: usize,
+    title: &str,
+    midlines: bool,
+) -> Result<Rgb> {
     let mut pic = Picture::new(c.w, c.h)?;
     if !c.frames[f].is_empty() {
         pic.grey(0, 0, c.w, c.h, &c.frames[f]);
     }
     let at = |q: [f64; 2]| ((q[1] - c.x0) * c.scale, (q[0] - c.y0) * c.scale);
-    match r.tracks[k].frames[f].as_ref() {
+    match r.tracks[k].frames[f].as_ref().filter(|_| midlines) {
         Some(d) => {
             let pts: Vec<[f64; 2]> = d
                 .path
@@ -51,9 +61,12 @@ fn seedling_frame(r: &PlateResult, k: usize, c: &Clip, f: usize, title: &str) ->
                 }
             }
         }
-        None => pic.label("not found", 6.0, c.h as f64 - 24.0, 16.0, WHITE),
+        None if midlines => pic.label("not found", 6.0, c.h as f64 - 24.0, 16.0, WHITE),
+        None => {}
     }
-    pic.label(title, 6.0, 4.0, 18.0, YELLOW);
+    if !title.is_empty() {
+        pic.label(title, 6.0, 4.0, 18.0, YELLOW);
+    }
     let (w, h) = pic.size();
     Ok((w, h, pic.pixels().to_vec()))
 }
@@ -156,6 +169,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     let hour = |f: usize| crate::plot::label(f as f64 * hpf);
+    let (midlines, labels) = (cfg.plot.timelapse_midlines, cfg.plot.timelapse_labels);
     let digits = r
         .tracks
         .iter()
@@ -176,7 +190,14 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
         let c = r.clips[k].as_ref().unwrap();
         let n = r.tracks[k].number;
         let frames = (0..nf)
-            .map(|f| seedling_frame(r, k, c, f, &format!("{n}  hour {}", hour(f))))
+            .map(|f| {
+                let title = if labels {
+                    format!("{n}  hour {}", hour(f))
+                } else {
+                    String::new()
+                };
+                seedling_frame(r, k, c, f, &title, midlines)
+            })
             .collect::<Result<Vec<_>>>()?;
         save_gif(&td.join(format!("seedling_{n:0digits$}.gif")), &frames)
     })?;
@@ -191,7 +212,7 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
             continue;
         }
         let gap = 4;
-        let head = 28;
+        let head = if labels { 28 } else { 0 };
         let cw = ks
             .iter()
             .map(|&k| r.clips[k].as_ref().unwrap().w)
@@ -215,7 +236,12 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 let mut px = vec![[0u8; 3]; w * h];
                 for (i, &k) in ks.iter().enumerate() {
                     let c = r.clips[k].as_ref().unwrap();
-                    let (tw, th, tp) = seedling_frame(r, k, c, f, &r.tracks[k].number.to_string())?;
+                    let title = if labels {
+                        r.tracks[k].number.to_string()
+                    } else {
+                        String::new()
+                    };
+                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, midlines)?;
                     let x0 = (i % PER_ROW) * (cw + gap) + (cw - tw) / 2;
                     let y0 = head + (i / PER_ROW) * (ch + gap) + (ch - th) / 2;
                     for y in 0..th {
@@ -223,9 +249,11 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                             .copy_from_slice(&tp[y * tw..(y + 1) * tw]);
                     }
                 }
-                let mut pic = Picture::new(w, head)?;
-                pic.label(&format!("{name}   hour {}", hour(f)), 6.0, 4.0, 20.0, WHITE);
-                px[..w * head].copy_from_slice(pic.pixels());
+                if labels {
+                    let mut pic = Picture::new(w, head)?;
+                    pic.label(&format!("{name}   hour {}", hour(f)), 6.0, 4.0, 20.0, WHITE);
+                    px[..w * head].copy_from_slice(pic.pixels());
+                }
                 Ok(shrink((w, h, px), k_shrink))
             })
             .collect::<Result<Vec<_>>>()?;

@@ -248,6 +248,8 @@ All are settings in `plate.toml`:
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |
 | `plot.timelapse` | true | write `timelapse/`: an animated GIF per seedling and group |
+| `plot.timelapse_midlines` | false | draw the analysed midline and cut points on them |
+| `plot.timelapse_labels` | true | write the seedling number, hour and group name on them |
 
 A seedling's growth [velocity, REGR] is left out automatically when it has
 too few frames, too few matched marks, no growth at the base, or an
@@ -300,7 +302,7 @@ and dot as decimal separator.
 | `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
 | `cut_corrections.json` | your corrections [never written by `hq run`; see above] |
-| `timelapse/seedling_<n>.gif`, `timelapse/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos, with the analysed midline and the cut points [`plot.timelapse = false` turns them off; about 10 % longer runs and 1 MB per seedling] |
+| `timelapse/seedling_<n>.gif`, `timelapse/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]; `plot.timelapse_midlines = true` also draws the analysed midline and the cut points. `plot.timelapse = false` turns them off [about 10 % longer runs and 1 MB per seedling] |
 
 ## Development
 

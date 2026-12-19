@@ -88,3 +88,5 @@ regr_range = [0.0, 0.6]          # colour range of the REGR map [% / h]
 tip_angle_range = [0.0, 0.0]     # y range of the tip angle charts [deg; [0, 0]: from the values]
 curvature_range = [-60.0, 60.0]  # colour range of the curvature map [deg / mm]
 timelapse = true                 # timelapse/: an animated GIF per seedling and per group
+timelapse_midlines = false       # draw the analysed midline and cut points on them
+timelapse_labels = true          # write the seedling number, hour and group name on them

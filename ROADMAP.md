@@ -20,7 +20,8 @@ builds it with `hq`]:
   [display only], and a magnifier with a crosshair beside the pointer
   while a cut point is dragged [instead of a keyboard shortcut overlay].
 - Timelapse GIFs per seedling and group [up to 3 a row], written by every
-  run [`plot.timelapse`; ~10 % longer runs]. If that turns out annoyingly
+  run [`plot.timelapse`; ~10 % longer runs]: the plants only, labels on
+  [`timelapse_labels`], midline and cut points off [`timelapse_midlines`]. If that turns out annoyingly
   slow, move them to a button in the app.
 
 **Next:** the sidebar for groups and include/exclude, with the group

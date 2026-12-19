@@ -248,6 +248,10 @@ pub struct PlatePlot {
     pub curvature_range: [f64; 2],
     /// Write timelapse/: an animated GIF per seedling and per group
     pub timelapse: bool,
+    /// Draw the analysed midline and the cut points on the timelapse
+    pub timelapse_midlines: bool,
+    /// Write the seedling number, hour and group name on the timelapse
+    pub timelapse_labels: bool,
 }
 
 impl Default for PlatePlot {
@@ -257,6 +261,8 @@ impl Default for PlatePlot {
             tip_angle_range: [0.0, 0.0],
             curvature_range: [-60.0, 60.0],
             timelapse: true,
+            timelapse_midlines: false,
+            timelapse_labels: true,
         }
     }
 }
