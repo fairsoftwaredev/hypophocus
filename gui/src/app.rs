@@ -360,6 +360,9 @@ impl App {
         egui::Panel::left("sidebar")
             .resizable(true)
             .default_size(300.0)
+            // Never wider than this, whatever is inside [a field filling
+            // the width must not push it wider]
+            .size_range(240.0..=520.0)
             .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(10)))
             .show(ui, |ui| self.sidebar(ui, &ctx));
         egui::CentralPanel::default()
@@ -520,7 +523,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     ui.label(egui::RichText::new("Settings").strong());
     let mut changed = false;
     egui::Grid::new("settings").num_columns(2).show(ui, |ui| {
-        ui.label("Scale [pixels per mm]");
+        let l = ui.label("Scale [pixels per mm]");
         changed |= ui
             .add_enabled(
                 !e.running(),
@@ -528,9 +531,10 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                     .speed(0.1)
                     .range(1.0..=1000.0),
             )
+            .labelled_by(l.id)
             .changed();
         ui.end_row();
-        ui.label("Hours between photos");
+        let l = ui.label("Hours between photos");
         changed |= ui
             .add_enabled(
                 !e.running(),
@@ -538,6 +542,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                     .speed(0.05)
                     .range(0.01..=100.0),
             )
+            .labelled_by(l.id)
             .changed();
         ui.end_row();
     });
@@ -733,31 +738,34 @@ fn seedling_panel(ui: &mut egui::Ui, e: &mut Experiment) {
             };
             egui::Grid::new("include").num_columns(2).show(ui, |ui| {
                 ui.label("Only these");
-                save |= field(ui, &mut e.fields.include, "empty: all", ui.available_width());
+                save |= field(ui, &mut e.fields.include, "empty: all", f32::INFINITY);
                 ui.end_row();
                 ui.label("Leave out");
-                save |= field(ui, &mut e.fields.exclude, "e.g. 2, 9", ui.available_width());
+                save |= field(ui, &mut e.fields.exclude, "e.g. 2, 9", f32::INFINITY);
                 ui.end_row();
             });
             ui.add_space(4.0);
             ui.label("Groups");
             let mut remove = None;
             for (i, g) in e.fields.groups.iter_mut().enumerate() {
-                // Name and Remove, then the numbers below
+                // Name and Remove, then the numbers below. Remove is laid
+                // out first [from the right], so the name gets what is left
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
                     ui.painter().rect_filled(r.shrink2(egui::vec2(0.0, 4.0)), 2.0, group_colour(i));
-                    save |= field(ui, &mut g.name, "group name, e.g. Col-0", ui.available_width() - 70.0);
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Remove").small())
-                        .clicked()
-                    {
-                        remove = Some(i);
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Remove").small())
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                        save |= field(ui, &mut g.name, "group name, e.g. Col-0", f32::INFINITY);
+                    });
                 });
                 ui.horizontal(|ui| {
                     ui.add_space(18.0);
-                    save |= field(ui, &mut g.numbers, "seedlings, e.g. 3, 4, 5", ui.available_width());
+                    save |= field(ui, &mut g.numbers, "seedlings, e.g. 3, 4, 5", f32::INFINITY);
                 });
                 ui.add_space(2.0);
             }
