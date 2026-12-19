@@ -9,8 +9,19 @@ After a run, the user opens the result in a GUI, corrects it by hand, and
 changes must also be saved to a file, so a corrected run can be repeated
 without the GUI.
 
-**Framework:** [GPUI](https://gpui.rs/), so the GUI is written in Rust like
-the rest of `hq` and can call the analysis code directly.
+**Framework:** [egui](https://github.com/emilk/egui) [with `eframe` for the
+window], so the GUI is written in Rust like the rest of `hq` and can call the
+analysis code directly.
+
+- **Why egui:** it's the most widely used Rust GUI framework (about 10 times
+  the downloads of Slint, the most used one at v1 or higher). The screens
+  are plain Rust code with no extra markup language. Zooming, panning and
+  dragging points on an image are simple to build. `egui_kittest` can test
+  the GUI and take screenshots without a screen.
+- **Considered:** Slint [at v1, but layouts in its own language, and a
+  licence to check]; GPUI [from the Zed editor, still at 0.3].
+- **Caveat:** egui is below 1.0 and a new release can change its API. Pin
+  the version and upgrade on purpose.
 
 The GUI should let the user:
 
