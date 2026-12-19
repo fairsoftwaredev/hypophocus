@@ -24,12 +24,16 @@ The GUI should let the user:
 - **Switch seedlings with the up and down arrow keys.** Up and down jump to
   the next and previous seedling in the same photo. The zoom level stays,
   and the view moves to centre on the new seedling.
-- **Always show the current seedling's number** on screen while correcting.
+- **Always show where you are** while correcting: the seedling number, the
+  photo name and the hour, e.g. "seedling 14, DSC_0079, hour 23".
 - **Include and exclude seedlings.** Click seedlings in the overview to
   analyse them or leave them out. Today this is `select` and `exclude` in
   `plate.toml`.
 - **Build groups.** Pick seedlings and put them into named groups, e.g. one
   per genotype. Today this is `[groups]` in `plate.toml`.
+- **Maybe: colour the seedlings by group,** so each group is easy to follow.
+  Use the same colours as `groups_overlay.png`, so a group looks the same in
+  the GUI and in the plots.
 
 First step: write the detected cut points to a file that `hq plate` can read
 back, so the GUI only has to edit files the command already understands
