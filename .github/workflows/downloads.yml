@@ -66,7 +66,7 @@ jobs:
           cp "packaging/macos/Read me first.txt" dmg/
           hdiutil create -volname HypoPhocus -srcfolder dmg -ov -format UDZO \
             "HypoPhocus-$VERSION-mac-apple-silicon.dmg"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac
           path: HypoPhocus-*.dmg
@@ -99,7 +99,7 @@ jobs:
           cp target/release/hypophocus-app.exe HypoPhocus/HypoPhocus.exe
           cp "packaging/windows/Read me first.txt" HypoPhocus/
           7z a -tzip "HypoPhocus-$VERSION-windows.zip" HypoPhocus
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: HypoPhocus-*.zip
@@ -132,7 +132,7 @@ jobs:
           cp gui/assets/icon-256.png "$DIR/HypoPhocus.png"
           cp packaging/linux/README.txt "$DIR/"
           tar czf "$DIR.tar.gz" "$DIR"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: HypoPhocus-*.tar.gz
@@ -155,7 +155,7 @@ jobs:
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
           git checkout -q FETCH_HEAD
           git log -1 --format='%H %s'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: downloads
           merge-multiple: true
