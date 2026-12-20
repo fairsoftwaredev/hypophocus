@@ -139,5 +139,3 @@ Open for the re-tracing:
   instead of the fixed `pix_per_mm`.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
   by default (`fit.apex_fraction`). Waiting for Sarah's decision.
-- **Cotyledon cut:** a few tops stay uncut or are cut too deep. The GUI
-  correction above is the planned fix.
