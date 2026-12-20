@@ -43,8 +43,19 @@ Ideas agreed on for later, and what is built of them so far.
   `hypophocus`, the app `hypophocus-app`. The app keeps its list in
   Documents/HypoPhocus.
 
-**Later:** a ready-made Mac app to download, so nobody
-has to install Rust or type commands.
+- Ready-made downloads, so nobody has to install Rust or type commands:
+  a version tag makes GitHub build a DMG for Apple silicon Macs, a ZIP
+  with HypoPhocus.exe and a Linux tar.gz, on a draft release. With the
+  app icon [Sarah's pick, gui/assets/icon.svg].
+
+**Later:**
+- Signing: a Developer ID from Apple [99 USD a year] plus notarisation,
+  and a Windows code-signing certificate, so the app opens without the
+  extra first-start step and IT departments allow it more easily.
+- Windows: find Documents with the system's own lookup, which follows a
+  Documents folder moved to OneDrive; now it is always
+  %USERPROFILE%\Documents.
+- Intel Macs, an AppImage for Linux, if anyone asks.
 
 After a run, the user opens the result in a GUI, corrects it by hand, and
 `hypophocus run` re-runs the analysis with those corrections. Everything the GUI
