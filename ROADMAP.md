@@ -145,9 +145,30 @@ Open for the re-tracing:
 
 ## Other open items
 
-- **Add a seedling by hand** where it was not detected in a photo [or not
-  at all]: draw or click its midline. Needs a way to say which seedling
-  is meant [its number, or a new one]. Later.
+- **Seedlings missing in some photos:** first see how far a guided
+  search goes before anything is drawn by hand. Agreed so far:
+  - Tracking fixed: a seedling no longer loses its line to a track far
+    away [two pairs beyond max_shift_px won over one close pair; a twin
+    track then took turns with it]. Sarah's series: seedling 54 is found
+    in 24 photos instead of 17, 21 in 24 instead of 23; numbers unchanged.
+  - Next, the guided search: where a seedling is missing, look again in
+    that photo along its line from the neighbouring photos [looser
+    thresholds, re-trace the stem as for carried corrections]. Cases left
+    in Sarah's series: a line found only in part [56 in hour 22: the
+    lower 15 of 24 mm], lines rejected at a stripe or as too long [22 in
+    hour 0, 48 in hour 10, 51 in hour 1], stems not found [40 in hours 11
+    and 15, 55 in hour 0].
+  - Lines found that way get their own colour; the user accepts or fixes
+    them in each photo. No copied or invented positions: a missing hour
+    stays a gap [the analysis already works with gaps].
+  - What the search cannot find, the user draws, starting from the
+    neighbouring photo's line.
+- **Seedlings never found** [e.g. the long faint one right of 41 in
+  Sarah's series]: added by hand once, then followed by the same guided
+  search. They get their own list, `m1`, `m2`, ..., so no automatic
+  number changes [groups and corrections stay valid]. If the detection
+  later finds the same plant, the hand-added one wins [to be decided
+  then].
 - **Lines running into background stripes:** in Sarah's series the bright
   vertical stripes of the plate join some midlines: seedling 22 is
   rejected in hour 0 [its line runs up the stem and down a stripe, so it
@@ -156,6 +177,10 @@ Open for the re-tracing:
   board behind the plate for a darker, even background; fix the
   detection afterwards if still needed.
 
+- **Settings screen in the app** instead of editing plate.toml: each
+  adjustable setting with an example picture of its effect [before and
+  after]. Decide then whether plate.toml gets a clearer name [e.g.
+  settings.toml; old experiments must still open].
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit

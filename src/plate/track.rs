@@ -323,6 +323,23 @@ pub fn hungarian(cost: &[Vec<f64>]) -> Vec<usize> {
     out
 }
 
+/// Which line [column] each track [row] gets, if any: the pairs closer
+/// than `max_shift` with the smallest total distance. Every pair further
+/// apart counts as `max_shift`, the same as no match, so two bad pairs
+/// never win over one good one [they did: a seedling lost its line, 0.2
+/// px away, to a track 195 px away, and a twin track grew from it].
+pub fn assign(cost: &[Vec<f64>], max_shift: f64) -> Vec<Option<usize>> {
+    let capped: Vec<Vec<f64>> = cost
+        .iter()
+        .map(|r| r.iter().map(|&c| c.min(max_shift)).collect())
+        .collect();
+    hungarian(&capped)
+        .into_iter()
+        .enumerate()
+        .map(|(i, j)| cost[i].get(j).is_some_and(|&c| c < max_shift).then_some(j))
+        .collect()
+}
+
 /// Link the kept detections of all frames into numbered tracks.
 pub fn track(frames: Vec<Vec<Detection>>, max_shift: f64, min_frames: f64) -> Vec<Track> {
     let nf = frames.len();
@@ -348,9 +365,8 @@ pub fn track(frames: Vec<Vec<Detection>>, max_shift: f64, min_frames: f64) -> Ve
                         .collect()
                 })
                 .collect();
-            let asg = hungarian(&cost);
-            for (i, &j) in asg.iter().enumerate() {
-                if j < dets.len() && cost[i][j] < max_shift {
+            for (i, j) in assign(&cost, max_shift).into_iter().enumerate() {
+                if let Some(j) = j {
                     tracks[i].frames[f] = Some(dets[j].clone());
                     used[j] = true;
                 }
@@ -410,6 +426,19 @@ fn number(tracks: &mut Vec<Track>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_close_line_is_not_given_away_for_two_far_ones() {
+        // track 0 is 0.2 px from line 0; track 1 only 195 px from it;
+        // line 1 is far from both
+        let cost = vec![vec![0.2, 268.0], vec![195.0, 1e3]];
+        assert_eq!(assign(&cost, 20.0), vec![Some(0), None]);
+        // more tracks than lines, and more lines than tracks
+        let cost = vec![vec![3.0], vec![1e3], vec![0.5]];
+        assert_eq!(assign(&cost, 20.0), vec![None, None, Some(0)]);
+        let cost = vec![vec![25.0, 4.0, 1e3]];
+        assert_eq!(assign(&cost, 20.0), vec![Some(1)]);
+    }
 
     /// A track of `nf` frames, each a straight vertical line of 100
     /// points [apex first, a point per pixel] with no cut found.
