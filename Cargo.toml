@@ -1,6 +1,6 @@
 [package]
 name = "hypophocus"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Hypocotyl phototropism assay: growth (velocity, REGR, fitted growth curves) and bending of every seedling on whole plates photographed over time"
 license = "MIT"
@@ -8,7 +8,7 @@ repository = "https://github.com/fairsoftwaredev/hypophocus"
 readme = "README.md"
 keywords = ["hypocotyl", "phototropism", "plant", "biology", "image-analysis"]
 categories = ["science", "command-line-utilities", "multimedia::images"]
-exclude = ["/ROADMAP.md", "/.gitignore"]
+exclude = ["/ROADMAP.md", "/.gitignore", "/.github", "/packaging"]
 
 [lib]
 name = "hypophocus"
