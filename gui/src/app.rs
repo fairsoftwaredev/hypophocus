@@ -79,6 +79,10 @@ pub struct Experiment {
     run: Option<Receiver<RunMsg>>,
     pub log: Vec<String>,
     pub drag: Option<viewer::Drag>,
+    /// A suggested line pointed at [not the selected seedling's], whose box
+    /// is shown: its seedling index, and where the pointer keeps it open
+    /// [the line and the box, screen]
+    pub hover_suggestion: Option<(usize, egui::Rect)>,
     /// Where the photo was drawn last [screen]
     pub last_canvas: Option<egui::Rect>,
 }
@@ -131,6 +135,7 @@ impl App {
             run: None,
             log: Vec::new(),
             drag: None,
+            hover_suggestion: None,
             last_canvas: None,
         };
         match experiments::read_settings(&e.toml) {

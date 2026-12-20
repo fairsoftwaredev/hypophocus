@@ -132,6 +132,8 @@ or type the path in Terminal].
    - **Suggested lines** [dashed orange, numbered like `29 ?`]: where a
      seedling was not found in a photo, not even by the guided search,
      its line from a neighbouring photo is placed where it fits best.
+     Select it, or just point at it [also while another seedling is
+     selected], for a box with the choices.
      It is left out of the analysis until you check it: *Accept* it,
      drag a dot to fix it [then it counts too], or *Ignore* it [no data
      point for that seedling and hour; it stays as a faint grey dashed

@@ -448,6 +448,57 @@ fn screenshots() {
         save(&mut h, &out, "8e_suggestion_accepted.png");
         println!("suggested line of seedling {number} in photo {f}: ignored, used again, accepted");
         h.state_mut().exp.as_mut().unwrap().decide(number, None);
+        h.run_steps(3);
+
+        // 8f. Another seedling selected: pointing at the suggested line
+        // shows its box all the same, and it stays open on the way to it
+        let mid = {
+            let e = h.state_mut().exp.as_mut().unwrap();
+            let cuts = e.cuts.as_ref().unwrap();
+            let line = &cuts.seedlings[si].frames[f].as_ref().unwrap().uncut;
+            let top = line[line.len() - 1];
+            let other = cuts
+                .seedlings
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| *k != si)
+                .filter_map(|(k, s)| {
+                    let l = &s.frames.get(f)?.as_ref()?.uncut;
+                    let d = l
+                        .iter()
+                        .map(|p| (p[0] - top[0]).hypot(p[1] - top[1]))
+                        .fold(f32::INFINITY, f32::min);
+                    Some((k, d))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap()
+                .0;
+            e.seedling = Some(other);
+            let m = line[line.len() / 2];
+            hypophocus_app::viewer::to_screen(
+                &e.view.unwrap(),
+                e.last_canvas.unwrap(),
+                egui::pos2(m[0], m[1]),
+            )
+        };
+        h.run_steps(3);
+        assert!(h.state().exp.as_ref().unwrap().hover_suggestion.is_none());
+        h.event(egui::Event::PointerMoved(mid + egui::vec2(8.0, 0.0)));
+        h.run_steps(3);
+        assert_eq!(
+            h.state().exp.as_ref().unwrap().hover_suggestion.map(|g| g.0),
+            Some(si)
+        );
+        save(&mut h, &out, "8f_suggestion_pointed_at.png");
+        h.get_by_label("Accept").click();
+        h.run_steps(3);
+        assert_eq!(state(&h), Some(Suggestion::Accepted));
+        // pointing elsewhere closes it
+        h.event(egui::Event::PointerMoved(mid + egui::vec2(-300.0, 200.0)));
+        h.run_steps(3);
+        assert!(h.state().exp.as_ref().unwrap().hover_suggestion.is_none());
+        println!("suggested line of seedling {number}: box shown and accepted with another seedling selected");
+        h.state_mut().exp.as_mut().unwrap().decide(number, None);
     }
 
     // 9. Seedlings and groups: two groups, one left out; colours in the

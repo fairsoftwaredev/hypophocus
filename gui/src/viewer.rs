@@ -316,8 +316,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         return;
     };
     let width = (v.zoom * 3.0).clamp(2.0, 4.0);
-    // The selected seedling's suggested line: its state and where its top is
-    let mut popup: Option<(usize, Suggestion, Pos2)> = None;
+    // The suggested lines in view: seedling index, number, state, where
+    // the top is and the line's outline [screen], how far the pointer is
+    let mut suggested: Vec<(usize, usize, Suggestion, Pos2, Rect, f32)> = Vec::new();
+    let pointer_at = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| rect.contains(*p) && !space && e.drag.is_none());
     for (si, s) in cuts.seedlings.iter().enumerate() {
         let Some(Some(fc)) = s.frames.get(e.frame) else {
             continue;
@@ -335,8 +339,13 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         }
         let selected = e.seedling == Some(si);
         let suggestion = e.suggestion(si, e.frame);
-        if let Some(st) = suggestion.filter(|_| selected) {
-            popup = Some((s.number, st, pts[pts.len() - 1]));
+        if let Some(st) = suggestion {
+            let dist = pointer_at.map_or(f32::INFINITY, |p| {
+                pts.windows(2)
+                    .map(|w| to_segment(p, w[0], w[1]))
+                    .fold(f32::INFINITY, f32::min)
+            });
+            suggested.push((si, s.number, st, pts[pts.len() - 1], Rect::from_points(&pts), dist));
         }
         if suggestion == Some(Suggestion::Ignored) {
             // Ignored: a faint dashed line, no cut points
@@ -346,11 +355,11 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 6.0,
                 6.0,
             ));
-            painter.text(
-                pts[pts.len() - 1] + Vec2::new(6.0, -8.0),
-                egui::Align2::LEFT_BOTTOM,
+            number_label(
+                &painter,
+                pts[pts.len() - 1],
                 s.number.to_string(),
-                egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
+                selected,
                 Color32::from_gray(140),
             );
             continue;
@@ -402,15 +411,15 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         }
         // Number above the top
         let top = pts[pts.len() - 1];
-        painter.text(
-            top + Vec2::new(6.0, -8.0),
-            egui::Align2::LEFT_BOTTOM,
+        number_label(
+            &painter,
+            top,
             if open {
                 format!("{} ?", s.number)
             } else {
                 s.number.to_string()
             },
-            egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
+            selected,
             YELLOW,
         );
         // Cut points: white found automatically, cyan corrected, a cyan ring
@@ -491,9 +500,35 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     } else if hovered.is_some() || (space && resp.hovered()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
-    // The selected seedling's suggested line: what it is, and the choices
-    if let Some((number, st, top)) = popup.filter(|_| e.drag.is_none()) {
-        if let Some(c) = suggestion_popup(ui, e, rect, number, st, top) {
+    // A suggested line's box: what it is, and the choices. For the line the
+    // pointer is near [kept open while the pointer is on the way to the box
+    // or in it], else for the selected seedling's
+    let kept = e.hover_suggestion.and_then(|(si, keep)| {
+        let p = pointer_at.or_else(|| ui.input(|i| i.pointer.hover_pos()))?;
+        suggested
+            .iter()
+            .find(|g| g.0 == si)
+            .filter(|_| keep.contains(p) && e.drag.is_none())
+    });
+    let pointed = suggested
+        .iter()
+        .filter(|g| g.5 <= HOVER && e.seedling != Some(g.0))
+        .min_by(|a, b| a.5.total_cmp(&b.5));
+    let hover = pointed.or(kept).copied();
+    let shown = hover.or_else(|| {
+        suggested
+            .iter()
+            .find(|g| e.seedling == Some(g.0))
+            .copied()
+            .filter(|_| e.drag.is_none())
+    });
+    e.hover_suggestion = None;
+    if let Some((si, number, st, top, line, _)) = shown {
+        let (choice, boxed) = suggestion_popup(ui, e, rect, number, st, top);
+        if hover.is_some() {
+            e.hover_suggestion = Some((si, line.expand(HOVER).union(boxed.expand(8.0))));
+        }
+        if let Some(c) = choice {
             e.decide(number, c);
         }
     }
@@ -501,9 +536,52 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     keys(ui, e, rect);
 }
 
+/// A seedling's number above its line's top [screen]; the selected
+/// seedling's larger, in a dark box with a frame in its colour.
+fn number_label(painter: &egui::Painter, top: Pos2, text: String, selected: bool, colour: Color32) {
+    let at = top + Vec2::new(6.0, -8.0);
+    if !selected {
+        painter.text(
+            at,
+            egui::Align2::LEFT_BOTTOM,
+            text,
+            egui::FontId::proportional(15.0),
+            colour,
+        );
+        return;
+    }
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(22.0), colour);
+    let pad = Vec2::new(6.0, 2.0);
+    let pos = at + Vec2::new(pad.x, -pad.y - galley.size().y);
+    let frame = Rect::from_min_size(pos - pad, galley.size() + 2.0 * pad);
+    painter.rect(
+        frame,
+        4.0,
+        Color32::from_black_alpha(190),
+        Stroke::new(2.0, colour),
+        egui::StrokeKind::Outside,
+    );
+    painter.galley(pos, galley, colour);
+}
+
+/// How near [screen points] the pointer must come to a suggested line to
+/// show its box.
+const HOVER: f32 = 20.0;
+
+/// Distance from `p` to the segment `a`-`b`.
+fn to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_sq() > 0.0 {
+        ((p - a).dot(ab) / ab.length_sq()).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.distance(a + ab * t)
+}
+
 /// The box beside a suggested line [`top`: its apex on the screen]: what
 /// it is and what can be done with it. Returns a decision clicked [None
-/// inside: take back the decision].
+/// inside: take back the decision] and where the box is.
 fn suggestion_popup(
     ui: &egui::Ui,
     e: &Experiment,
@@ -511,7 +589,7 @@ fn suggestion_popup(
     number: usize,
     st: Suggestion,
     top: Pos2,
-) -> Option<Option<Decision>> {
+) -> (Option<Option<Decision>>, Rect) {
     const W: f32 = 330.0;
     let hour = hypophocus::plot::label(e.hours());
     let anchor = top + Vec2::new(40.0, -10.0);
@@ -520,7 +598,7 @@ fn suggestion_popup(
         anchor.y.min(rect.bottom() - 190.0).max(rect.top() + 10.0),
     );
     let mut choice = None;
-    egui::Area::new(egui::Id::NULL.with("suggestion popup"))
+    let shown = egui::Area::new(egui::Id::NULL.with("suggestion popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ui.ctx(), |ui| {
@@ -577,7 +655,7 @@ fn suggestion_popup(
                     }
                 });
         });
-    choice
+    (choice, shown.response.rect)
 }
 
 /// Size of the magnifier [screen points] and how far from the pointer.
