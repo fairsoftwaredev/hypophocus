@@ -58,6 +58,8 @@ pub(super) const BROWN: [u8; 3] = [150, 85, 40];
 pub(super) const YELLOW: [u8; 3] = [255, 230, 0];
 pub(super) const WHITE: [u8; 3] = [255, 255, 255];
 pub(super) const CYAN: [u8; 3] = [0, 220, 255];
+/// Edge of a midline found by the guided search [super::guided]
+pub(super) const MAGENTA: [u8; 3] = [255, 0, 255];
 
 pub(super) fn colour(u: &Use) -> [u8; 3] {
     match u {
@@ -99,6 +101,9 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
                 .map(|q| [x0 + q[1] / 2.0, q[0] / 2.0])
                 .collect();
             if found.is_some() {
+                if d.guided {
+                    pic.polyline(&pts, 7.0, MAGENTA);
+                }
                 pic.polyline(&pts, 3.0, colour(u));
             } else {
                 pic.dashed(&pts, 3.0, colour(u), 8.0);
@@ -152,7 +157,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
         draw_frame(&mut pic, r, 0, 0.0, hpf);
         draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, hpf);
         pic.label(
-            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
+            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]    magenta edge: found by the guided search [see cuts.json]",
             20.0,
             (a.2.max(b.2) + 8) as f64,
             28.0,
@@ -226,13 +231,14 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
 
     // Seedlings and lengths
     let mut s = String::from(
-        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last,window_hours\n",
+        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last,window_hours,frames_guided\n",
     );
     let mut seeds = Vec::new();
     for ((t, u), g) in r.tracks.iter().zip(&r.uses).zip(&r.growth) {
         // Time between the frames compared for its growth [hours]
         let win = g.as_ref().map(|g| g.window as f64 * hpf);
         let first = t.frames.iter().flatten().next().unwrap();
+        let guided = t.frames.iter().flatten().filter(|d| d.guided).count();
         let last = t.frames.iter().rev().flatten().next().unwrap();
         let (use_s, why) = match u {
             Use::Used => ("used", String::new()),
@@ -242,7 +248,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         };
         writeln!(
             s,
-            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1},{}",
+            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1},{},{}",
             t.number,
             cfg.groups.of(t.number).map(clean).unwrap_or_default(),
             use_s,
@@ -252,12 +258,13 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             first.path[0][0],
             last.path[0][1],
             last.path[0][0],
-            win.map(|w| format!("{w}")).unwrap_or_default()
+            win.map(|w| format!("{w}")).unwrap_or_default(),
+            guided
         )
         .unwrap();
         seeds.push(json!({
             "number": t.number, "group": cfg.groups.of(t.number), "use": use_s, "reason": why, "frames_found": t.found(),
-            "window_hours": win,
+            "frames_guided": guided, "window_hours": win,
         }));
     }
     write(&raw.join("seedlings.csv"), &s)?;
@@ -573,7 +580,7 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
     let mut s = String::from("{\n");
     let head = json!({
         "version": 1,
-        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. source: auto, corrected [from cut_corrections.json], retraced [corrected, and the midline re-traced to a point off the detected line] or carried [carried over from the correction in photo `from`, until the automatic cut comes within 1 mm again; the midline re-traced to it where needed]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. guided: the midline was found by the guided search [along the seedling's line in a neighbouring photo, where the detection missed it]. source: auto, corrected [from cut_corrections.json], retraced [corrected, and the midline re-traced to a point off the detected line] or carried [carried over from the correction in photo `from`, until the automatic cut comes within 1 mm again; the midline re-traced to it where needed]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
         "corrections_file": super::cuts::CORRECTIONS,
     });
     for (k, v) in head.as_object().unwrap() {
@@ -588,6 +595,7 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
                 None => Value::Null,
                 Some(d) => json!({
                     "image": frame_name(name),
+                    "guided": d.guided,
                     "top": point(&d.top_cut),
                     "bottom": point(&d.bottom_cut),
                     "uncut": r.uncut[i][f].as_ref().map_or(Vec::new(), |p| {

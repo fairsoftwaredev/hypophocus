@@ -29,6 +29,8 @@ const RED: Color32 = Color32::from_rgb(235, 40, 40);
 const CYAN: Color32 = Color32::from_rgb(0, 220, 255);
 const YELLOW: Color32 = Color32::from_rgb(255, 230, 0);
 const GREY: Color32 = Color32::from_rgba_premultiplied(150, 150, 150, 150);
+/// Edge of a midline found by the guided search
+const MAGENTA: Color32 = Color32::from_rgb(255, 0, 255);
 /// How near the pointer must be to grab a cut point [screen points]
 const GRAB: f32 = 10.0;
 
@@ -343,6 +345,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 crate::seedlings::Kind::Plain => RED,
                 crate::seedlings::Kind::LeftOut => Color32::from_gray(150),
             };
+            if fc.guided {
+                painter.add(egui::Shape::line(
+                    pts[b..=t].to_vec(),
+                    Stroke::new(w + 4.0, MAGENTA),
+                ));
+            }
             painter.add(egui::Shape::line(
                 pts[b..=t].to_vec(),
                 Stroke::new(w, colour),

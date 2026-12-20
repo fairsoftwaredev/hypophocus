@@ -1,0 +1,432 @@
+//! Guided search: finding a seedling again in the photos where the
+//! detection missed it.
+//!
+//! The detection looks at each photo on its own. Where it misses a
+//! seedling [too faint there, run into a stripe, joined to something
+//! else, broken in two], the seedling's track has a gap. The guided search
+//! looks for it again in that photo, along its midline in the neighbouring
+//! photo [the one before or after]:
+//!
+//! 1. That line, 1 mm longer at the apex [the seedling may have grown]
+//!    and at the base as long as the seedling's usual line [the line
+//!    may be only part of the stem, where the detection found only part
+//!    of it], is moved by the shift [up to `max_shift_px`] that puts it best on a
+//!    bright line.
+//! 2. It is moved onto the middle of the stem as in the detection
+//!    [detect::refine], which also measures width and contrast along it.
+//! 3. Its ends are cut back to where the contrast is the seedling's
+//!    [stem, not agar].
+//! 4. It is kept only when it runs along a stem all the way: at least
+//!    `MIN_SUPPORTED` of its points with at least `MIN_CONTRAST` of the
+//!    seedling's own contrast, at least `MIN_LENGTH` as long as the
+//!    line it was found from, that line within `max_shift_px` of it, and not
+//!    on another seedling's line.
+//!
+//! The seedling's own contrast is measured relative to each photo [its
+//! median over the photo's kept lines], since the photos of a series may
+//! differ in exposure: on Sarah's series the first photo is darker and
+//! every stem has about half the contrast it has later.
+//!
+//! Gaps are filled a photo at a time, so a gap of several photos is
+//! followed step by step: backwards from the photo after it, and forwards
+//! from the photo before only where the seedling is not known later or
+//! the search backwards stopped. Nothing is made up: a photo where the
+//! stem can't be seen stays a gap. Lines found this way are marked
+//! [`Detection::guided`].
+
+use rayon::prelude::*;
+
+use super::detect::{
+    arc_len, cotyledons, junction, measure, refine, smooth_path, tangents, Detection,
+};
+use super::filters::{destripe, nanmedian, Gray};
+use super::track::{one_way, path_distance, Track};
+use super::PlateParams;
+
+/// Least contrast of a point on a line found by the guided search, as a
+/// fraction of the seedling's contrast expected in that photo.
+pub const MIN_CONTRAST: f64 = 0.5;
+/// Least share of the line's points with at least `MIN_CONTRAST`.
+pub const MIN_SUPPORTED: f64 = 0.8;
+/// Least length, as a fraction of the line it was found from.
+pub const MIN_LENGTH: f64 = 0.7;
+/// How far the line from the neighbouring photo is lengthened at the apex
+/// before the search [mm].
+const GROWTH_MM: f64 = 1.0;
+/// Distance beside the line where the background is sampled when
+/// shifting [pixels].
+const SIDE: f64 = 10.0;
+
+/// The shift [rows, cols] within `max_shift` that puts `path` best on a
+/// bright line in `g`: the largest mean of the brightness on the line
+/// minus beside it.
+fn best_shift(g: &Gray, path: &[[f64; 2]], max_shift: f64) -> [f64; 2] {
+    let t = tangents(path);
+    let pts: Vec<([f64; 2], [f64; 2])> = path
+        .iter()
+        .zip(&t)
+        .step_by(3)
+        .map(|(p, d)| (*p, [-d[1], d[0]]))
+        .collect();
+    let score = |s: [f64; 2]| -> f64 {
+        pts.iter()
+            .map(|(p, n)| {
+                let (r, c) = (p[0] + s[0], p[1] + s[1]);
+                g.bilinear(r, c)
+                    - 0.5
+                        * (g.bilinear(r + SIDE * n[0], c + SIDE * n[1])
+                            + g.bilinear(r - SIDE * n[0], c - SIDE * n[1]))
+            })
+            .sum()
+    };
+    let m = max_shift.max(0.0).floor() as i64;
+    let mut best = ([0.0, 0.0], f64::NEG_INFINITY);
+    let look = |s: [f64; 2], best: &mut ([f64; 2], f64)| {
+        if s[0].hypot(s[1]) <= max_shift {
+            let v = score(s);
+            if v > best.1 {
+                *best = (s, v);
+            }
+        }
+    };
+    for dy in (-m..=m).step_by(2) {
+        for dx in (-m..=m).step_by(2) {
+            look([dy as f64, dx as f64], &mut best);
+        }
+    }
+    let c = best.0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            look([c[0] + dy as f64, c[1] + dx as f64], &mut best);
+        }
+    }
+    best.0
+}
+
+/// `path` [apex first] lengthened at the apex by `len` pixels, straight on
+/// along its top 1 mm, a point per pixel [at the base: reverse it before
+/// and after].
+fn lengthen(path: &[[f64; 2]], len: f64, ppm: f64) -> Vec<[f64; 2]> {
+    let n = path.len();
+    if n < 2 || len <= 0.0 {
+        return path.to_vec();
+    }
+    // Direction of the top 1 mm, towards the apex
+    let mut k = 1;
+    while k + 1 < n && arc_len(&path[..=k]) < ppm {
+        k += 1;
+    }
+    let d = [path[0][0] - path[k][0], path[0][1] - path[k][1]];
+    let l = d[0].hypot(d[1]);
+    if l <= 0.0 {
+        return path.to_vec();
+    }
+    let d = [d[0] / l, d[1] / l];
+    let steps = len.round() as usize;
+    let mut out: Vec<[f64; 2]> = (1..=steps)
+        .rev()
+        .map(|s| [path[0][0] + s as f64 * d[0], path[0][1] + s as f64 * d[1]])
+        .collect();
+    out.extend_from_slice(path);
+    out
+}
+
+/// The first index from which most of the next points [12 of 15] reach
+/// `thr`, walking from the start.
+fn first_supported(ct: &[f64], thr: f64) -> Option<usize> {
+    const RUN: usize = 15;
+    const NEED: usize = 12;
+    if ct.len() < RUN {
+        return None;
+    }
+    (0..=ct.len() - RUN).find(|&i| ct[i..i + RUN].iter().filter(|&&v| v >= thr).count() >= NEED)
+}
+
+/// Look for the seedling of `prior` [its line in a neighbouring photo] in
+/// the destriped photo `g`. `c_ref` is the contrast expected of the
+/// seedling in this photo, `usual` the usual length of its line [pixels,
+/// before cutting]. None when it is not found as described in the
+/// module docs.
+pub fn search(
+    g: &Gray,
+    prior: &Detection,
+    c_ref: f64,
+    usual: f64,
+    p: &PlateParams,
+    max_shift: f64,
+) -> Option<Detection> {
+    if prior.path.len() < 15 || !(c_ref > 0.0) {
+        return None;
+    }
+    let ppm = p.pix_per_mm;
+    let more = (usual - arc_len(&prior.path)).max(0.0) + GROWTH_MM * ppm;
+    let mut start: Vec<[f64; 2]> = prior.path.iter().rev().copied().collect();
+    start = lengthen(&start, more, ppm);
+    start.reverse();
+    let start = lengthen(&start, GROWTH_MM * ppm, ppm);
+    let s = best_shift(g, &start, max_shift);
+    let moved: Vec<[f64; 2]> = start.iter().map(|q| [q[0] + s[0], q[1] + s[1]]).collect();
+    let (pa, wd, ct) = refine(g, &smooth_path(&moved, 3.0));
+    let thr = MIN_CONTRAST * c_ref;
+    let a = first_supported(&ct, thr)?;
+    let rev: Vec<f64> = ct.iter().rev().copied().collect();
+    let b = ct.len() - 1 - first_supported(&rev, thr)?;
+    if b < a + 15 {
+        return None;
+    }
+    let (pa, wd, ct) = (pa[a..=b].to_vec(), wd[a..=b].to_vec(), ct[a..=b].to_vec());
+    let supported = ct.iter().filter(|&&v| v >= thr).count() as f64 / ct.len() as f64;
+    if supported < MIN_SUPPORTED
+        || arc_len(&pa) < MIN_LENGTH * arc_len(&prior.path)
+        || one_way(&pa, &prior.path) > max_shift
+    {
+        return None;
+    }
+    let mut d = measure(pa, 0, wd, ct);
+    d.junction = junction(&d.path, &d.width, 0, p.pix_per_mm);
+    d.cotyledons = cotyledons(g, &d.path, &d.width, &d.contrast, 0, p.pix_per_mm);
+    d.guided = true;
+    Some(d)
+}
+
+/// Fill the gaps of `tracks` by the guided search; `load(f)` gives photo
+/// `f`, `frame_c[f]` its contrast level [median contrast of its kept
+/// lines]. Returns the gaps filled [track index, frame].
+pub fn fill(
+    tracks: &mut [Track],
+    load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
+    frame_c: &[f64],
+    p: &PlateParams,
+    max_shift: f64,
+) -> anyhow::Result<Vec<(usize, usize)>> {
+    use std::collections::{BTreeMap, HashSet};
+    // Each seedling's usual line length [detected lines, before cutting]
+    let usual: Vec<f64> = tracks
+        .iter()
+        .map(|t| {
+            nanmedian(
+                &t.frames
+                    .iter()
+                    .flatten()
+                    .filter(|d| !d.guided)
+                    .map(|d| arc_len(&d.path))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    // Each seedling's contrast relative to its photos'
+    let rel: Vec<f64> = tracks
+        .iter()
+        .map(|t| {
+            nanmedian(
+                &t.frames
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(f, d)| Some((f, d.as_ref()?)))
+                    .filter(|(_, d)| !d.guided)
+                    .map(|(f, d)| d.c / frame_c.get(f).copied().unwrap_or(f64::NAN))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let mut filled = Vec::new();
+    // Gaps tried from a neighbour without success [track, frame, neighbour]
+    let mut tried: HashSet<(usize, usize, usize)> = HashSet::new();
+    loop {
+        // The gaps next to a photo where the seedling is known, by photo.
+        // Searched backwards, from the photo after [the seedling is longer
+        // there: its line is only cut back to where the stem ends]; from
+        // the photo before only where that can't be done: the seedling is
+        // not known in any later photo [lost until the end], or the
+        // search backwards stopped before reaching this photo
+        let mut todo: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+        for (i, t) in tracks.iter().enumerate() {
+            let nf = t.frames.len();
+            let known = |n: usize, f: usize| t.frames[n].is_some() && !tried.contains(&(i, f, n));
+            for f in 0..nf {
+                if t.frames[f].is_some() {
+                    continue;
+                }
+                let later = (f + 1..nf).find(|&k| t.frames[k].is_some());
+                let stopped = later.is_none_or(|k| tried.contains(&(i, k - 1, k)));
+                let pick = if f + 1 < nf && known(f + 1, f) {
+                    Some(f + 1)
+                } else if f > 0 && stopped && known(f - 1, f) {
+                    Some(f - 1)
+                } else {
+                    None
+                };
+                if let Some(n) = pick {
+                    todo.entry(f).or_default().push((i, n));
+                }
+            }
+        }
+        if todo.is_empty() {
+            break;
+        }
+        for (f, gaps) in todo {
+            let g = destripe(&load(f)?, 2001, 8);
+            let found: Vec<Option<Detection>> = gaps
+                .par_iter()
+                .map(|&(i, n)| {
+                    let prior = tracks[i].frames[n].as_ref()?;
+                    let c = rel[i] * frame_c.get(f).copied().unwrap_or(f64::NAN);
+                    search(&g, prior, c, usual[i], p, max_shift)
+                })
+                .collect();
+            for ((i, n), d) in gaps.into_iter().zip(found) {
+                // Not on another seedling's line in this photo
+                let taken = d.as_ref().is_some_and(|d| {
+                    tracks.iter().enumerate().any(|(j, t)| {
+                        j != i
+                            && t.frames[f]
+                                .as_ref()
+                                .is_some_and(|o| path_distance(&d.path, &o.path) <= max_shift)
+                    })
+                });
+                match d {
+                    Some(d) if !taken => {
+                        tracks[i].frames[f] = Some(d);
+                        filled.push((i, f));
+                    }
+                    _ => {
+                        tried.insert((i, f, n));
+                    }
+                }
+            }
+        }
+    }
+    filled.sort_unstable();
+    Ok(filled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dark photo with a bright vertical stem [8 px wide] at column `col`,
+    /// rows `top` to `bottom`, and a little noise.
+    fn photo(col: f64, top: usize, bottom: usize) -> Gray {
+        let (w, h) = (300, 600);
+        let mut g = Gray::new(w, h);
+        let mut seed = 12345u32;
+        for y in 0..h {
+            for x in 0..w {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                let noise = ((seed >> 16) % 100) as f32 / 100.0;
+                let on = (top..=bottom).contains(&y) && (x as f64 - col).abs() <= 4.0;
+                g.d[y * w + x] = 10.0 + noise + if on { 40.0 } else { 0.0 };
+            }
+        }
+        g
+    }
+
+    fn line(col: f64, top: usize, bottom: usize) -> Detection {
+        let path: Vec<[f64; 2]> = (top..=bottom).map(|r| [r as f64, col]).collect();
+        let n = path.len();
+        let mut d = measure(path, 0, vec![8.0; n], vec![40.0; n]);
+        d.c = 40.0;
+        d
+    }
+
+    fn params() -> PlateParams {
+        PlateParams {
+            pix_per_mm: 30.0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn finds_a_moved_and_grown_stem() {
+        // Detected at col 140, rows 200..500; in this photo at col 152,
+        // grown 20 px at the apex
+        let g = photo(152.0, 180, 500);
+        let d = search(&g, &line(140.0, 200, 500), 40.0, 300.0, &params(), 20.0).expect("found");
+        assert!(d.guided);
+        let cols: Vec<f64> = d.path.iter().map(|q| q[1]).collect();
+        assert!(
+            (nanmedian(&cols) - 152.0).abs() < 2.0,
+            "col {}",
+            nanmedian(&cols)
+        );
+        assert!((d.path[0][0] - 180.0).abs() < 8.0, "apex {:?}", d.path[0]);
+        assert!((d.path[d.path.len() - 1][0] - 500.0).abs() < 8.0);
+    }
+
+    #[test]
+    fn nothing_where_the_stem_cant_be_seen() {
+        let g = photo(152.0, 0, 0);
+        assert!(search(&g, &line(140.0, 200, 500), 40.0, 300.0, &params(), 20.0).is_none());
+    }
+
+    #[test]
+    fn completes_a_line_from_part_of_the_stem() {
+        // Only the upper half was detected next door [rows 200..350]; the
+        // stem runs to row 500, as the seedling's usual line
+        let g = photo(150.0, 200, 500);
+        let d = search(&g, &line(140.0, 200, 350), 40.0, 300.0, &params(), 20.0).expect("found");
+        assert!((d.path[0][0] - 200.0).abs() < 8.0, "apex {:?}", d.path[0]);
+        let base = d.path[d.path.len() - 1];
+        assert!((base[0] - 500.0).abs() < 8.0, "base {base:?}");
+    }
+
+    #[test]
+    fn nothing_beyond_the_largest_shift() {
+        let g = photo(200.0, 200, 500);
+        assert!(search(&g, &line(140.0, 200, 500), 40.0, 300.0, &params(), 20.0).is_none());
+    }
+
+    #[test]
+    fn fills_a_gap_of_two_photos_step_by_step() {
+        let photos = [
+            photo(140.0, 200, 500),
+            photo(146.0, 196, 500),
+            photo(152.0, 192, 500),
+            photo(158.0, 188, 500),
+        ];
+        let mut t = vec![Track {
+            number: 1,
+            frames: vec![
+                Some(line(140.0, 200, 500)),
+                None,
+                None,
+                Some(line(158.0, 188, 500)),
+            ],
+        }];
+        let load = |f: usize| Ok(photos[f].clone());
+        let filled = fill(&mut t, &load, &[40.0; 4], &params(), 20.0).unwrap();
+        assert_eq!(filled, vec![(0, 1), (0, 2)]);
+        assert!(t[0].frames.iter().all(|d| d.is_some()));
+        assert!(t[0].frames[1].as_ref().unwrap().guided);
+    }
+
+    #[test]
+    fn forwards_only_where_backwards_stops() {
+        // Photo 2 shows no stem: backwards from photo 3 stops there, so
+        // photo 1 is searched forwards from photo 0; the end of the series
+        // [photo 5] only forwards
+        let photos = [
+            photo(140.0, 200, 500),
+            photo(146.0, 196, 500),
+            photo(152.0, 0, 0),
+            photo(158.0, 188, 500),
+            photo(160.0, 186, 500),
+            photo(162.0, 184, 500),
+        ];
+        let mut t = vec![Track {
+            number: 1,
+            frames: vec![
+                Some(line(140.0, 200, 500)),
+                None,
+                None,
+                Some(line(158.0, 188, 500)),
+                Some(line(160.0, 186, 500)),
+                None,
+            ],
+        }];
+        let load = |f: usize| Ok(photos[f].clone());
+        let filled = fill(&mut t, &load, &[40.0; 6], &params(), 20.0).unwrap();
+        assert_eq!(filled, vec![(0, 1), (0, 5)]);
+        assert!(t[0].frames[2].is_none());
+    }
+}

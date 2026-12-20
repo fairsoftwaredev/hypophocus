@@ -46,6 +46,9 @@ pub struct Detection {
     pub bottom_cut: Option<CutPoint>,
     /// Why it was rejected ["" = kept]
     pub reject: String,
+    /// Found by the guided search [along the seedling's line in a
+    /// neighbouring photo, see guided.rs], not by the detection
+    pub guided: bool,
 }
 
 /// A point where a midline was cut [row, col full-size pixels].
@@ -82,7 +85,7 @@ pub fn smooth_path(p: &[[f64; 2]], sigma: f64) -> Vec<[f64; 2]> {
 }
 
 /// Unit tangents [numpy gradient: central inside, one-sided at the ends].
-fn tangents(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
+pub(crate) fn tangents(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let n = p.len();
     (0..n)
         .map(|i| {
@@ -616,7 +619,12 @@ pub fn cotyledons(
 }
 
 /// Features of a refined path.
-fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>) -> Detection {
+pub(crate) fn measure(
+    path: Vec<[f64; 2]>,
+    ext: usize,
+    width: Vec<f64>,
+    contrast: Vec<f64>,
+) -> Detection {
     let n = path.len();
     // Straightness: spread of col around a line fitted as col = a row + b
     let (sy, sx) = path
@@ -652,6 +660,7 @@ fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>)
         top_cut: None,
         bottom_cut: None,
         reject: String::new(),
+        guided: false,
     }
 }
 

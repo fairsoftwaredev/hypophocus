@@ -16,6 +16,7 @@ pub mod cuts;
 pub mod detect;
 pub mod filters;
 pub mod fit;
+pub mod guided;
 pub mod output;
 pub mod regr;
 pub mod timelapse;
@@ -236,6 +237,9 @@ pub struct PlateTracking {
     pub max_shift_px: f64,
     /// Fraction of the frames a seedling must be found in
     pub min_frames: f64,
+    /// Look for a seedling again in the photos where it was not found,
+    /// along its line in the neighbouring photo [see guided.rs]
+    pub guided_search: bool,
 }
 
 impl Default for PlateTracking {
@@ -243,6 +247,7 @@ impl Default for PlateTracking {
         PlateTracking {
             max_shift_px: 20.0,
             min_frames: 0.5,
+            guided_search: true,
         }
     }
 }
@@ -724,8 +729,43 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         .map(|d| (d.len(), d.iter().filter(|x| x.reject.is_empty()).count()))
         .collect();
 
+    // Contrast level of each photo [median contrast of its kept lines]
+    let frame_c: Vec<f64> = dets
+        .iter()
+        .map(|d| {
+            let c: Vec<f64> = d
+                .iter()
+                .filter(|x| x.reject.is_empty())
+                .map(|x| x.c)
+                .collect();
+            filters::nanmedian(&c)
+        })
+        .collect();
+
     // 2. Tracking and numbers
     let mut tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
+    // Gaps: the seedling looked for again along its line in the
+    // neighbouring photo
+    if cfg.tracking.guided_search {
+        let gaps: usize = tracks.iter().map(|t| t.frames.len() - t.found()).sum();
+        if gaps > 0 {
+            let load = |f: usize| {
+                load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
+            };
+            let filled = guided::fill(&mut tracks, &load, &frame_c, p, cfg.tracking.max_shift_px)?;
+            log(format!(
+                "guided search: {} of {gaps} gap(s) filled",
+                filled.len()
+            ));
+            for (i, f) in &filled {
+                log(format!(
+                    "  seedling {} in {}",
+                    tracks[*i].number,
+                    frames[*f].file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
+        }
+    }
     // Cuts, automatic and corrected by hand [cuts::CORRECTIONS]
     let cfile = cfg.config_dir().join(cuts::CORRECTIONS);
     let corr = cuts::Corrections::load(&cfile)?.unwrap_or_default();

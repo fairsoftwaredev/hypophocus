@@ -234,7 +234,7 @@ impl Track {
 
 /// Median of the distances from the first 70 % of `q` to the nearest
 /// point of `p` [points every pixel or so: a plain search is fast enough].
-fn one_way(p: &[[f64; 2]], q: &[[f64; 2]]) -> f64 {
+pub(crate) fn one_way(p: &[[f64; 2]], q: &[[f64; 2]]) -> f64 {
     let k = ((0.7 * q.len() as f64) as usize).max(5).min(q.len());
     let d: Vec<f64> = q[..k]
         .iter()
@@ -462,6 +462,7 @@ mod tests {
             top_cut: None,
             bottom_cut: None,
             reject: String::new(),
+            guided: false,
         };
         Track {
             number: 1,

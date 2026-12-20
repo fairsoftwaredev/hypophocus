@@ -867,6 +867,7 @@ mod tests {
             top_cut: None,
             bottom_cut: None,
             reject: String::new(),
+            guided: false,
         };
         assert!(retrace(&g, &mut d, [50.0, 45.0], End::Top));
         // starts at the point, runs along the row, then down the column

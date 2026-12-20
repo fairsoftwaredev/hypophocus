@@ -151,16 +151,26 @@ Open for the re-tracing:
     away [two pairs beyond max_shift_px won over one close pair; a twin
     track then took turns with it]. Sarah's series: seedling 54 is found
     in 24 photos instead of 17, 21 in 24 instead of 23; numbers unchanged.
-  - Next, the guided search: where a seedling is missing, look again in
-    that photo along its line from the neighbouring photos [looser
-    thresholds, re-trace the stem as for carried corrections]. Cases left
-    in Sarah's series: a line found only in part [56 in hour 22: the
-    lower 15 of 24 mm], lines rejected at a stripe or as too long [22 in
-    hour 0, 48 in hour 10, 51 in hour 1], stems not found [40 in hours 11
-    and 15, 55 in hour 0].
-  - Lines found that way get their own colour; the user accepts or fixes
-    them in each photo. No copied or invented positions: a missing hour
-    stays a gap [the analysis already works with gaps].
+  - Guided search done [`tracking.guided_search`, on by default; see
+    src/plate/guided.rs]: where a seedling is missing, it is looked for
+    again along its line in the photo after [backwards; forwards from the
+    photo before only where it is not known later or the search backwards
+    stopped]. The line is lengthened at the apex by 1 mm and at the base
+    to the seedling's usual length, shifted onto the stem, cut back by
+    contrast, and kept only where it runs along a stem. Contrast is
+    measured against each photo's own level [Sarah lightened the photos
+    from hour 1 on, so hour 0 is darker]. Sarah's series: 40 of 42 gaps
+    filled, all 7 cases [22, 40 twice, 48, 51, 55, 56]; the 2 left are
+    fragments.
+  - Lines found that way have a magenta edge [overview, timelapse, app],
+    `guided` in cuts.json, `frames_guided` in seedlings.csv. Still to do:
+    the user accepts or fixes them in each photo in the app. No copied
+    or invented positions: a missing hour stays a gap [the analysis
+    already works with gaps].
+  - Next: complete lines the detection found only in part [51 in hours
+    0, 2 and 3, 40 in hour 16: only the upper or lower part of the stem],
+    with the same search; the automatic cut copies the short length to
+    the photos around them [51 in hour 1].
   - What the search cannot find, the user draws, starting from the
     neighbouring photo's line.
 - **Seedlings never found** [e.g. the long faint one right of 41 in
