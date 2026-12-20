@@ -623,7 +623,7 @@ impl App {
                 .clicked()
             {
                 if let Some(dir) = rfd::FileDialog::new()
-                    .set_title("Photo folder of the experiment")
+                    .set_title("Select the photo folder of the experiment")
                     .pick_folder()
                 {
                     match experiments::open_existing(&self.base, &dir) {
