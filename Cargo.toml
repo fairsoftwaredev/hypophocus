@@ -1,18 +1,22 @@
 [package]
-name = "hypoquantyl"
+name = "hypophocus"
 version = "0.1.0"
 edition = "2021"
-description = "Hypocotyl growth (velocity, REGR, fitted growth curves) and bending on whole plates photographed over time"
+description = "Hypocotyl phototropism assay: growth (velocity, REGR, fitted growth curves) and bending of every seedling on whole plates photographed over time"
 license = "MIT"
-publish = false
+repository = "https://github.com/fairsoftwaredev/hypophocus"
+readme = "README.md"
+keywords = ["hypocotyl", "phototropism", "plant", "biology", "image-analysis"]
+categories = ["science", "command-line-utilities", "multimedia::images"]
+exclude = ["/ROADMAP.md", "/.gitignore"]
 
 [lib]
-name = "hypoquantyl"
+name = "hypophocus"
 path = "src/lib.rs"
 
 [[bin]]
-name = "hq"
-path = "src/bin/hq.rs"
+name = "hypophocus"
+path = "src/bin/hypophocus.rs"
 
 [dependencies]
 ab_glyph = "0.2"
@@ -28,7 +32,7 @@ weezl = "0.1"
 
 [workspace]
 members = [".", "gui"]
-# `cargo build --release` builds both hq and hq-gui
+# `cargo build --release` builds both hypophocus and hypophocus-app
 default-members = [".", "gui"]
 
 [profile.release]

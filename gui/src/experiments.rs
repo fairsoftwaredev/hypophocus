@@ -3,8 +3,8 @@
 //! corrections and what the app reads back [`cuts.json`, `midlines.json`];
 //! `results/` the results. So a photo folder can be copied or shared as a
 //! whole. The app only remembers which experiments were opened, in
-//! `experiments.toml` in its own folder [Documents/HypoQuantyl unless
-//! HQ_EXPERIMENTS names another].
+//! `experiments.toml` in its own folder [Documents/HypoPhocus unless
+//! HYPOPHOCUS_EXPERIMENTS names another].
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -19,14 +19,18 @@ const LIST: &str = "experiments.toml";
 
 /// The app's own folder.
 pub fn base_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("HQ_EXPERIMENTS") {
+    if let Some(d) = std::env::var_os("HYPOPHOCUS_EXPERIMENTS") {
         return PathBuf::from(d);
     }
-    let home = std::env::var_os("HOME")
+    documents().join("HypoPhocus")
+}
+
+fn documents() -> PathBuf {
+    std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join("Documents").join("HypoQuantyl")
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Documents")
 }
 
 /// The settings file of the experiment in photo folder `photos`.
@@ -189,7 +193,7 @@ pub fn create(base: &Path, typed: &str, photos: &Path) -> Result<PathBuf> {
     let dir = toml.parent().unwrap();
     std::fs::create_dir_all(dir)
         .with_context(|| format!("could not make the folder {}", dir.display()))?;
-    let mut doc: DocumentMut = hypoquantyl::plate::TEMPLATE
+    let mut doc: DocumentMut = hypophocus::plate::TEMPLATE
         .parse()
         .context("the settings template is not valid TOML")?;
     set(&mut doc, "experiment", "name", name.as_str());
@@ -215,7 +219,7 @@ pub fn open_existing(base: &Path, picked: &Path) -> Result<PathBuf> {
             )
         })?;
     let toml = toml.canonicalize().unwrap_or(toml);
-    hypoquantyl::plate::PlateConfig::load(&toml)?;
+    hypophocus::plate::PlateConfig::load(&toml)?;
     remember(base, &toml)?;
     Ok(toml)
 }
@@ -296,7 +300,7 @@ pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
         .map(|t| {
             t.iter()
                 .filter_map(|(name, v)| {
-                    let c = hypoquantyl::plot::parse_hex(v.as_str()?)?;
+                    let c = hypophocus::plot::parse_hex(v.as_str()?)?;
                     Some((name.to_string(), c))
                 })
                 .collect()
@@ -358,7 +362,7 @@ pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
         let t = doc["group_colours"].as_table_mut().unwrap();
         t.clear();
         for (name, c) in colours {
-            t.insert(name, toml_edit::value(hypoquantyl::plot::hex(c)));
+            t.insert(name, toml_edit::value(hypophocus::plot::hex(c)));
         }
     }
     std::fs::write(toml, doc.to_string())
@@ -391,7 +395,7 @@ mod tests {
 
     /// A photo folder with two small photos, in a fresh temporary folder.
     pub(crate) fn photos(tag: &str) -> (PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!("hq-gui-{tag}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("hypophocus-app-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let photos = root.join("plate 1");
         std::fs::create_dir_all(&photos).unwrap();
@@ -434,7 +438,7 @@ mod tests {
         assert_eq!(read_settings(&toml).unwrap(), st);
         let text = std::fs::read_to_string(&toml).unwrap();
         assert!(text.contains("# folder with the frames"));
-        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        let cfg = hypophocus::plate::PlateConfig::load(&toml).unwrap();
         assert_eq!(cfg.detection.pix_per_mm, 31.5);
         assert_eq!(cfg.experiment.name, "my experiment");
         assert_eq!(cfg.result_dir(), photos.join("configuration/../results"));
@@ -473,11 +477,11 @@ mod tests {
         };
         write_picked(&toml, &p).unwrap();
         assert_eq!(read_picked(&toml).unwrap(), p);
-        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        let cfg = hypophocus::plate::PlateConfig::load(&toml).unwrap();
         assert_eq!(cfg.group_colour("phot 1"), [204, 121, 167]);
         assert_eq!(
             cfg.group_colour("Col-0"),
-            hypoquantyl::plot::SERIES_COLOURS[0]
+            hypophocus::plot::SERIES_COLOURS[0]
         );
         // Again, fewer groups: the others go
         let q = Picked {
@@ -487,14 +491,14 @@ mod tests {
         };
         write_picked(&toml, &q).unwrap();
         assert_eq!(read_picked(&toml).unwrap(), q);
-        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        let cfg = hypophocus::plate::PlateConfig::load(&toml).unwrap();
         assert!(cfg.group_colours.is_empty(), "no colours: none left");
         let text = std::fs::read_to_string(&toml).unwrap();
         assert!(
             text.contains("seedling numbers to analyse"),
             "comments kept"
         );
-        let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
+        let cfg = hypophocus::plate::PlateConfig::load(&toml).unwrap();
         assert_eq!(cfg.data.exclude, vec![9, 2]);
         assert_eq!(cfg.groups.of(16), Some("phot 1"));
         std::fs::remove_dir_all(base.parent().unwrap()).unwrap();

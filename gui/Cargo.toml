@@ -1,21 +1,23 @@
 [package]
-name = "hq-gui"
+name = "hypophocus-app"
 version = "0.1.0"
 edition = "2021"
-description = "Window for hq: experiments, photos with midlines, correcting the cut points, running the analysis"
+description = "The HypoPhocus app: experiments, photos with every seedling's midline, correcting the cut points, running the analysis"
 license = "MIT"
-publish = false
+repository = "https://github.com/fairsoftwaredev/hypophocus"
+keywords = ["hypocotyl", "phototropism", "plant", "biology", "gui"]
+categories = ["science", "gui"]
 
 [lib]
-name = "hq_gui"
+name = "hypophocus_app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "hq-gui"
+name = "hypophocus-app"
 path = "src/main.rs"
 
 [dependencies]
-hypoquantyl = { path = ".." }
+hypophocus = { path = "..", version = "0.1.0" }
 anyhow = "1"
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 egui = "0.38"

@@ -1,4 +1,4 @@
-//! Files `hq run` writes. Into the folder of the settings file
+//! Files `hypophocus run` writes. Into the folder of the settings file
 //! [`configuration/` in the app], next to `plate.toml` and
 //! `cut_corrections.json`:
 //!
@@ -279,7 +279,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     write(&raw.join("lengths.csv"), &s)?;
 
     let mut res = json!({
-        "about": "hq: hypocotyls on a whole plate. Seedling numbers as in overview.png. Points are [x, y] pixels of the frames.",
+        "about": "HypoPhocus: hypocotyls on a whole plate. Seedling numbers as in overview.png. Points are [x, y] pixels of the frames.",
         "settings": cfg,
         "frames": r.frames.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>(),
         "hours": hours,

@@ -5,8 +5,8 @@ use crate::data::{Cuts, Loader, Textures};
 use crate::experiments::{self, Settings};
 use crate::seedlings::{self, Fields, Level, Picked};
 use crate::viewer::{self, View};
-use hypoquantyl::plate::cuts::{Correction, Corrections, End, CORRECTIONS, CUTS};
-use hypoquantyl::plate::{list_frames, PlateConfig};
+use hypophocus::plate::cuts::{Correction, Corrections, End, CORRECTIONS, CUTS};
+use hypophocus::plate::{list_frames, PlateConfig};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
@@ -298,8 +298,8 @@ impl Experiment {
             };
             let r = (|| -> anyhow::Result<()> {
                 let cfg = PlateConfig::load(&toml)?;
-                let res = hypoquantyl::plate::run(&cfg, &|s| send(RunMsg::Log(s)))?;
-                let dir = hypoquantyl::plate::output::write_all(&cfg, &res)?;
+                let res = hypophocus::plate::run(&cfg, &|s| send(RunMsg::Log(s)))?;
+                let dir = hypophocus::plate::output::write_all(&cfg, &res)?;
                 let dir = dir.canonicalize().unwrap_or(dir);
                 send(RunMsg::Log(format!("Results in {}", dir.display())));
                 Ok(())

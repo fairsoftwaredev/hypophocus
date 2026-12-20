@@ -32,7 +32,7 @@ pub fn picker(ui: &mut Ui, id: Id, c: &mut [u8; 3]) -> bool {
         .filter(|s| s.colour == *c)
         .unwrap_or_else(|| State {
             hsv: from_rgb(*c),
-            code: hypoquantyl::plot::hex(*c),
+            code: hypophocus::plot::hex(*c),
             colour: *c,
         });
     let mut changed = false;
@@ -101,7 +101,7 @@ pub fn picker(ui: &mut Ui, id: Id, c: &mut [u8; 3]) -> bool {
             .add(egui::TextEdit::singleline(&mut st.code).desired_width(80.0))
             .labelled_by(l.id);
         if t.changed() {
-            if let Some(nc) = hypoquantyl::plot::parse_hex(&st.code) {
+            if let Some(nc) = hypophocus::plot::parse_hex(&st.code) {
                 st.hsv = from_rgb(nc);
                 typed = true;
             }
@@ -110,7 +110,7 @@ pub fn picker(ui: &mut Ui, id: Id, c: &mut [u8; 3]) -> bool {
     if changed || typed {
         *c = to_rgb(st.hsv);
         if !typed {
-            st.code = hypoquantyl::plot::hex(*c);
+            st.code = hypophocus::plot::hex(*c);
         }
     }
     st.colour = *c;

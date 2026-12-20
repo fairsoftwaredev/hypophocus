@@ -1,4 +1,4 @@
-//! Hypocotyls on a whole plate, photographed over time [`hq run`].
+//! Hypocotyls on a whole plate, photographed over time [`hypophocus run`].
 //!
 //! For photos where HypoQuantyl's models do not fit [many seedlings at low
 //! resolution, e.g. a camera over a square plate]: finds every hypocotyl
@@ -298,7 +298,7 @@ impl Default for PlatePlot {
     }
 }
 
-/// The settings file `hq init` writes.
+/// The settings file `hypophocus init` writes.
 pub const TEMPLATE: &str = include_str!("../../plate.example.toml");
 
 impl PlateConfig {
@@ -447,7 +447,7 @@ impl Use {
     }
 }
 
-/// Everything `hq run` found.
+/// Everything `hypophocus run` found.
 pub struct PlateResult {
     pub frames: Vec<PathBuf>,
     pub tracks: Vec<track::Track>,
@@ -1274,7 +1274,7 @@ mod tests {
 
     #[test]
     fn paths_are_relative_to_the_settings_file() {
-        let base = std::env::temp_dir().join(format!("hq-paths-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("hypophocus-paths-{}", std::process::id()));
         let conf = base.join("photos").join("configuration");
         std::fs::create_dir_all(&conf).unwrap();
         std::fs::write(conf.join("plate.toml"), TEMPLATE).unwrap();

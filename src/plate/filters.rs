@@ -24,7 +24,7 @@ impl Gray {
         }
     }
 
-    /// From the column-major `f64` image the rest of hq uses.
+    /// From the column-major `f64` image the rest of HypoPhocus uses.
     pub fn from_image(im: &crate::image::Image) -> Self {
         let (w, h) = (im.cols, im.rows);
         let mut d = vec![0.0f32; w * h];

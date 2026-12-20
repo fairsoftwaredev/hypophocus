@@ -1,4 +1,4 @@
-//! The window for hq [see main.rs]; a library too, for the screenshot tests.
+//! The HypoPhocus window [see main.rs]; a library too, for the screenshot tests.
 
 pub mod app;
 pub mod data;

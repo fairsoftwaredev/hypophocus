@@ -1074,22 +1074,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
-name = "hq-gui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "egui",
- "egui_kittest",
- "hypoquantyl",
- "image",
- "rfd",
- "serde_json",
- "toml_edit 0.22.27",
-]
-
-[[package]]
-name = "hypoquantyl"
+name = "hypophocus"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
@@ -1102,6 +1087,21 @@ dependencies = [
  "serde_json",
  "toml 0.8.23",
  "weezl",
+]
+
+[[package]]
+name = "hypophocus-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "hypophocus",
+ "image",
+ "rfd",
+ "serde_json",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

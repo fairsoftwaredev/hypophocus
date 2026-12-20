@@ -1,18 +1,18 @@
-//! `hq`: hypocotyl growth and bending on whole plates.
+//! `hypophocus`: hypocotyl growth and bending on whole plates.
 
 use anyhow::{bail, Context, Result};
 use std::time::Instant;
 
 const USAGE: &str = "\
-hq: hypocotyl growth and bending on whole plates photographed over time
+hypophocus: hypocotyl growth and bending on whole plates photographed over time
 
 Usage:
-  hq init [plate.toml]
+  hypophocus init [plate.toml]
       Write a settings file with every setting and its default
       [default: configuration/plate.toml, for running in the photo
       folder: it then finds the photos in .. and writes the results to
       ../results].
-  hq run <plate.toml> [--threads N]
+  hypophocus run <plate.toml> [--threads N]
       Find and number every seedling, follow it through the frames, and
       measure velocity and REGR along the hypocotyl, the fitted growth
       curves [per seedling and per group] and the bending. Writes the
@@ -23,13 +23,11 @@ Usage:
       Cut points corrected by hand are read from cut_corrections.json
       next to the settings file; the cut points used go to cuts.json
       and the midlines to midlines.json there.
-  hq clear-cuts <plate.toml> [--image NAME] [--seedling N] [--cut top|bottom]
+  hypophocus clear-cuts <plate.toml> [--image NAME] [--seedling N] [--cut top|bottom]
       Delete cut corrections from cut_corrections.json: all of them, or
       only those matching every option given, e.g. --image DSC_0079 for
       one photo, or --image DSC_0079 --seedling 14 --cut top for one point.
-  hq --version
-
-[hq plate ... works as before: hq plate init, hq plate <plate.toml>]
+  hypophocus --version
 ";
 
 fn main() {
@@ -45,10 +43,8 @@ fn run() -> Result<()> {
         Some("run") => run_plate(&args[1..]),
         Some("init") => init(&args[1..]),
         Some("clear-cuts") => clear_cuts(&args[1..]),
-        // The command's earlier name
-        Some("plate") => run_plate(&args[1..]),
         Some("--version") | Some("-V") => {
-            println!("hq {}", env!("CARGO_PKG_VERSION"));
+            println!("hypophocus {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some("help") | Some("--help") | Some("-h") | None => {
@@ -72,16 +68,16 @@ fn init(args: &[String]) -> Result<()> {
                 .with_context(|| format!("could not make {}", d.display()))?;
         }
     }
-    std::fs::write(path, hypoquantyl::plate::TEMPLATE)
+    std::fs::write(path, hypophocus::plate::TEMPLATE)
         .with_context(|| format!("could not write {path}"))?;
     println!(
-        "Wrote {path}: check [data] images and [detection] pix_per_mm, then run hq run {path}"
+        "Wrote {path}: check [data] images and [detection] pix_per_mm, then run hypophocus run {path}"
     );
     Ok(())
 }
 
 fn clear_cuts(args: &[String]) -> Result<()> {
-    use hypoquantyl::plate::{cuts, PlateConfig};
+    use hypophocus::plate::{cuts, PlateConfig};
     let (mut file, mut image, mut seedling, mut cut) = (None, None, None, None);
     let mut i = 0;
     while i < args.len() {
@@ -128,7 +124,7 @@ fn clear_cuts(args: &[String]) -> Result<()> {
 }
 
 fn run_plate(args: &[String]) -> Result<()> {
-    use hypoquantyl::plate::{output::write_all, run, PlateConfig};
+    use hypophocus::plate::{output::write_all, run, PlateConfig};
     match args.first().map(String::as_str) {
         Some("init") => return init(&args[1..]),
         Some("clear-cuts") => return clear_cuts(&args[1..]),
@@ -152,7 +148,7 @@ fn run_plate(args: &[String]) -> Result<()> {
         i += 1;
     }
     let Some(file) = file else {
-        bail!("run needs a settings file [hq init writes one]\n\n{USAGE}")
+        bail!("run needs a settings file [hypophocus init writes one]\n\n{USAGE}")
     };
     if threads > 0 {
         rayon::ThreadPoolBuilder::new()
@@ -164,7 +160,7 @@ fn run_plate(args: &[String]) -> Result<()> {
     let cfg = PlateConfig::load(std::path::Path::new(&file))?;
     let d = &cfg.detection;
     println!(
-        "hq: {:.2} pixels / mm, {} h per frame; ridge {} / {} percentile, contrast >= {} x median, apex extension {}, root cut {}, cotyledon cut {}, corrections carried over {}",
+        "hypophocus: {:.2} pixels / mm, {} h per frame; ridge {} / {} percentile, contrast >= {} x median, apex extension {}, root cut {}, cotyledon cut {}, corrections carried over {}",
         d.pix_per_mm,
         cfg.data.hours_per_frame,
         d.ridge_percentile,

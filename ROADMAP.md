@@ -4,8 +4,8 @@ Ideas agreed on for later, and what is built of them so far.
 
 ## GUI for checking and correcting a run
 
-**First version built** [`hq-gui`, in `gui/`; `cargo build --release`
-builds it with `hq`]:
+**First version built** [`hypophocus-app`, in `gui/`; `cargo build
+--release` builds it with `hypophocus`]:
 - An *Experiments* list: a new experiment gets its own folder [name with
   spaces as `_`] with a `plate.toml` and a `results` folder. The user then
   chooses the photo folder, the scale and the hours between photos
@@ -39,17 +39,20 @@ builds it with `hq`]:
   `fits/`, `timelapse/`], so a photo folder can be shared as a whole.
   *Open experiment...* adds one to the app's list. Experiments made the
   old way [a folder in Documents/HypoQuantyl] are not listed any more.
+- Renamed HypoPhocus, in a repository of its own: the command line is
+  `hypophocus`, the app `hypophocus-app`. The app keeps its list in
+  Documents/HypoPhocus.
 
 **Later:** a ready-made Mac app to download, so nobody
 has to install Rust or type commands.
 
 After a run, the user opens the result in a GUI, corrects it by hand, and
-`hq plate` re-runs the analysis with those corrections. Everything the GUI
+`hypophocus run` re-runs the analysis with those corrections. Everything the GUI
 changes must also be saved to a file, so a corrected run can be repeated
 without the GUI.
 
 **Framework:** [egui](https://github.com/emilk/egui) [with `eframe` for the
-window], so the GUI is written in Rust like the rest of `hq` and can call the
+window], so the GUI is written in Rust like the rest of HypoPhocus and can call the
 analysis code directly.
 
 - **Why egui:** it's the most widely used Rust GUI framework (about 10 times
@@ -103,9 +106,9 @@ The GUI should let the user:
 
 Done as the first step: every run writes the cut points to `cuts.json`
 (automatic and corrected), and reads corrections from
-`cut_corrections.json`, which it never overwrites; `hq clear-cuts` deletes
+`cut_corrections.json`, which it never overwrites; `hypophocus clear-cuts` deletes
 all of them, those of one photo, or a single one. The GUI edits that file
-and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hq run`.
+and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hypophocus run`.
 `cuts.json` also holds each frame's whole detected midline before cutting,
 so the GUI can show where a point can be dragged to. A correction 1 to 5 mm
 off the line re-traces the midline along the stem to it (first version;

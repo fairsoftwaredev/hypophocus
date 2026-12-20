@@ -1,5 +1,5 @@
 DejaVuSans-Bold-subset.ttf: DejaVu Sans Bold cut down to plain ASCII for the plot
-labels of 'hq run'. Source: https://dejavu-fonts.github.io/
+labels of 'hypophocus run'. Source: https://dejavu-fonts.github.io/
 
 Files: *
 Copyright: Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. 

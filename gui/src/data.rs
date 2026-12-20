@@ -2,7 +2,7 @@
 //! and the photos, loaded in the background.
 
 use anyhow::{Context, Result};
-use hypoquantyl::plate::filters::{percentile, Gray};
+use hypophocus::plate::filters::{percentile, Gray};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ pub struct Photo {
 /// Grey values stretched so that 1 % of the pixels are black and 0.5 %
 /// white [the photos are dark].
 pub fn load_photo(path: &Path, frame: usize) -> Result<Photo> {
-    let g = Gray::from_image(&hypoquantyl::image::Image::load(path)?);
+    let g = Gray::from_image(&hypophocus::image::Image::load(path)?);
     let sample: Vec<f32> = g.d.iter().step_by(7).copied().collect();
     let (lo, hi) = (percentile(&sample, 1.0), percentile(&sample, 99.5));
     let span = (hi - lo).max(1e-6);

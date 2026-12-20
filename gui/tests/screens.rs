@@ -1,15 +1,15 @@
 //! Screenshots of the window, for checking it by eye. Not run by default:
 //!
-//! HQ_SHOT_IMAGES=<photo folder> HQ_SHOT_RESULTS=<folder with cuts.json and
-//! cut_corrections.json of a run on it> HQ_SHOT_OUT=<folder for the PNGs>
-//! cargo test -p hq-gui --release --test screens -- --ignored --nocapture
+//! HYPOPHOCUS_SHOT_IMAGES=<photo folder> HYPOPHOCUS_SHOT_RESULTS=<folder with cuts.json and
+//! cut_corrections.json of a run on it> HYPOPHOCUS_SHOT_OUT=<folder for the PNGs>
+//! cargo test -p hypophocus-app --release --test screens -- --ignored --nocapture
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
-use hq_gui::app::App;
-use hq_gui::experiments;
-use hq_gui::viewer::View;
-use hypoquantyl::plate::cuts::End;
+use hypophocus_app::app::App;
+use hypophocus_app::experiments;
+use hypophocus_app::viewer::View;
+use hypophocus::plate::cuts::End;
 use std::path::PathBuf;
 
 fn harness(app: App) -> Harness<'static, App> {
@@ -50,9 +50,9 @@ fn wait_photo(h: &mut Harness<'static, App>) {
 fn screenshots() {
     let var = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("set {k}")));
     let (images, results, out) = (
-        var("HQ_SHOT_IMAGES"),
-        var("HQ_SHOT_RESULTS"),
-        var("HQ_SHOT_OUT"),
+        var("HYPOPHOCUS_SHOT_IMAGES"),
+        var("HYPOPHOCUS_SHOT_RESULTS"),
+        var("HYPOPHOCUS_SHOT_OUT"),
     );
     std::fs::create_dir_all(&out).unwrap();
     let base = out.join("experiments");
@@ -80,7 +80,7 @@ fn screenshots() {
     save(&mut h, &out, "2_new_experiment.png");
 
     // 3. Analysed [cuts and corrections as after "Run analysis", copied
-    // from HQ_SHOT_RESULTS: a configuration folder, or an older results
+    // from HYPOPHOCUS_SHOT_RESULTS: a configuration folder, or an older results
     // folder]
     let folder = images.file_name().unwrap();
     let conf = photos.join("configuration");
@@ -133,7 +133,7 @@ fn screenshots() {
         .unwrap()
         .last_canvas
         .map(|r| {
-            hq_gui::viewer::to_screen(
+            hypophocus_app::viewer::to_screen(
                 &h.state().exp.as_ref().unwrap().view.unwrap(),
                 r,
                 egui::pos2(before[0], before[1]),
@@ -175,7 +175,7 @@ fn screenshots() {
         "dragged 40 points at 200 % = 20 px"
     );
     assert!(h.state().exp.as_ref().unwrap().unanalysed);
-    let saved = hypoquantyl::plate::cuts::Corrections::load(&conf.join("cut_corrections.json"))
+    let saved = hypophocus::plate::cuts::Corrections::load(&conf.join("cut_corrections.json"))
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -315,7 +315,7 @@ fn screenshots() {
     });
     h.run_steps(2);
     let e = h.state().exp.as_ref().unwrap();
-    let at = hq_gui::viewer::to_screen(
+    let at = hypophocus_app::viewer::to_screen(
         &e.view.unwrap(),
         e.last_canvas.unwrap(),
         egui::pos2(top[0], top[1]),
@@ -358,9 +358,9 @@ fn screenshots() {
     assert_eq!(f2 + 1, f);
 
     // 8. Carried-over cut points [cyan rings], if the results have any:
-    // zoomed in on seedling,photo HQ_SHOT_RING [e.g. 30,6], or the first
+    // zoomed in on seedling,photo HYPOPHOCUS_SHOT_RING [e.g. 30,6], or the first
     // one found
-    let want: Option<(usize, usize)> = std::env::var("HQ_SHOT_RING").ok().and_then(|v| {
+    let want: Option<(usize, usize)> = std::env::var("HYPOPHOCUS_SHOT_RING").ok().and_then(|v| {
         let (a, b) = v.split_once(',')?;
         Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
     });
@@ -390,7 +390,7 @@ fn screenshots() {
         let e = h.state().exp.as_ref().unwrap();
         let number = e.cuts.as_ref().unwrap().seedlings[si].number;
         assert!(e.correction_at(number, End::Top).is_none());
-        let p0 = hq_gui::viewer::to_screen(
+        let p0 = hypophocus_app::viewer::to_screen(
             &e.view.unwrap(),
             e.last_canvas.unwrap(),
             egui::pos2(at[0], at[1]),
@@ -422,7 +422,7 @@ fn screenshots() {
     // 9. Seedlings and groups: two groups, one left out; colours in the
     // photo
     {
-        use hq_gui::seedlings::{Fields, GroupField};
+        use hypophocus_app::seedlings::{Fields, GroupField};
         let e = h.state_mut().exp.as_mut().unwrap();
         e.fields = Fields {
             include: String::new(),
@@ -447,7 +447,7 @@ fn screenshots() {
         });
     }
     wait_photo(&mut h);
-    let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
+    let cfg = hypophocus::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
     assert_eq!(cfg.data.exclude, vec![29]);
     assert_eq!(cfg.groups.of(23), Some("Col-0"));
     assert_eq!(cfg.groups.of(28), Some("phot1"));
@@ -458,11 +458,11 @@ fn screenshots() {
     save(&mut h, &out, "9b_colour_menu.png");
     h.get_by_label("reddish purple").click();
     h.run_steps(4);
-    let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
+    let cfg = hypophocus::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
     assert_eq!(cfg.group_colour("phot1"), [204, 121, 167]);
     assert_eq!(
         cfg.group_colour("Col-0"),
-        hypoquantyl::plot::SERIES_COLOURS[0]
+        hypophocus::plot::SERIES_COLOURS[0]
     );
     save(&mut h, &out, "9c_colour_picked.png");
     // In a group and left out, or in two groups: not saved, the run waits
@@ -472,7 +472,7 @@ fn screenshots() {
         e.fields.groups[1].numbers = "25,26,27,28,23".into();
         e.save_picked();
     }
-    let cfg = hypoquantyl::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
+    let cfg = hypophocus::plate::PlateConfig::load(&h.state().exp.as_ref().unwrap().toml).unwrap();
     assert_eq!(cfg.data.exclude, vec![29], "a blocked change is not saved");
     assert_eq!(
         cfg.groups.of(23),

@@ -4,13 +4,13 @@
 
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
-use hq_gui::app::App;
-use hq_gui::experiments;
-use hq_gui::seedlings::Picked;
+use hypophocus_app::app::App;
+use hypophocus_app::experiments;
+use hypophocus_app::seedlings::Picked;
 
 /// The app's folder, and a photo folder with two small photos.
 fn photo_folder(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("hq-gui-{tag}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("hypophocus-app-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let photos = root.join("photos");
     std::fs::create_dir_all(&photos).unwrap();

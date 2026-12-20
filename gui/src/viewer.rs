@@ -3,7 +3,7 @@
 
 use crate::app::Experiment;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use hypoquantyl::plate::cuts::End;
+use hypophocus::plate::cuts::End;
 
 /// Which part of the photo is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,7 +71,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 parts.push(format!("seedling {s}"));
             }
             parts.push(e.image_name().unwrap_or_default());
-            parts.push(format!("hour {}", hypoquantyl::plot::label(e.hours())));
+            parts.push(format!("hour {}", hypophocus::plot::label(e.hours())));
             parts.push(format!("photo {} of {n}", e.frame + 1));
             ui.label(
                 egui::RichText::new(parts.join("   |   "))

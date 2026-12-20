@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 /// Colour-blind-safe colours offered for groups [the graphs' defaults,
 /// in their order], with names.
 pub const PALETTE: [([u8; 3], &str); 7] = [
-    (hypoquantyl::plot::SERIES_COLOURS[0], "blue"),
-    (hypoquantyl::plot::SERIES_COLOURS[1], "orange"),
-    (hypoquantyl::plot::SERIES_COLOURS[2], "bluish green"),
-    (hypoquantyl::plot::SERIES_COLOURS[3], "vermillion"),
-    (hypoquantyl::plot::SERIES_COLOURS[4], "reddish purple"),
-    (hypoquantyl::plot::SERIES_COLOURS[5], "sky blue"),
-    (hypoquantyl::plot::SERIES_COLOURS[6], "black"),
+    (hypophocus::plot::SERIES_COLOURS[0], "blue"),
+    (hypophocus::plot::SERIES_COLOURS[1], "orange"),
+    (hypophocus::plot::SERIES_COLOURS[2], "bluish green"),
+    (hypophocus::plot::SERIES_COLOURS[3], "vermillion"),
+    (hypophocus::plot::SERIES_COLOURS[4], "reddish purple"),
+    (hypophocus::plot::SERIES_COLOURS[5], "sky blue"),
+    (hypophocus::plot::SERIES_COLOURS[6], "black"),
 ];
 
 /// The fields as typed.
@@ -79,7 +79,7 @@ impl Picked {
             .get(i)
             .and_then(|(name, _)| self.colours.get(name))
             .copied()
-            .unwrap_or_else(|| hypoquantyl::plot::default_colour(i))
+            .unwrap_or_else(|| hypophocus::plot::default_colour(i))
     }
 
     pub fn kind(&self, n: usize) -> Kind {
@@ -101,7 +101,7 @@ impl Fields {
     pub fn colour(&self, i: usize) -> [u8; 3] {
         self.groups[i]
             .colour
-            .unwrap_or_else(|| hypoquantyl::plot::default_colour(i))
+            .unwrap_or_else(|| hypophocus::plot::default_colour(i))
     }
 
     /// A new, empty group, in the first offered colour no other group has.
@@ -111,7 +111,7 @@ impl Fields {
             .iter()
             .map(|(c, _)| *c)
             .find(|c| !used.contains(c))
-            .unwrap_or_else(|| hypoquantyl::plot::default_colour(self.groups.len()));
+            .unwrap_or_else(|| hypophocus::plot::default_colour(self.groups.len()));
         self.groups.push(GroupField {
             colour: Some(colour),
             ..Default::default()
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(p.kind(7), Kind::Group(0), "a group is analysed");
         assert_eq!(p.kind(3), Kind::LeftOut, "not among only these");
         assert_eq!(resolve(&fields(&p), None).0, p);
-        assert_eq!(p.colour(0), hypoquantyl::plot::SERIES_COLOURS[0]);
+        assert_eq!(p.colour(0), hypophocus::plot::SERIES_COLOURS[0]);
         assert_eq!(p.colour(1), [1, 2, 3]);
     }
 

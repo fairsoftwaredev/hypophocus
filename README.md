@@ -1,8 +1,9 @@
-# hq: hypocotyl growth and bending on whole plates
+# HypoPhocus: a hypocotyl phototropism assay on whole plates
 
-`hq` analyses photos of a whole plate with many seedlings, taken over time
-[e.g. one photo per hour]. It finds each hypocotyl as a bright thin line,
-numbers the seedlings, follows them through the frames and measures:
+HypoPhocus analyses photos of a whole plate with many seedlings, taken
+over time [e.g. one photo per hour]. It finds each hypocotyl as a bright
+thin line, numbers the seedlings, follows them through the frames and
+measures:
 
 - **velocity and REGR along the hypocotyl** [KymoRod-like]: marks on the
   hypocotyl are matched between frames `window_hours` apart, which gives how
@@ -31,17 +32,18 @@ there, in Terminal]. Then, in the folder of this repository:
 cargo build --release
 ```
 
-This builds two programs: `target/release/hq` [the command line] and
-`target/release/hq-gui` [the app, see below]. To call `hq` from any folder:
+This builds two programs: `target/release/hypophocus-app` [the app, see
+below] and `target/release/hypophocus` [the command line]. To call
+`hypophocus` from any folder:
 
 ```bash
 cargo install --path .
 ```
 
-## The app (hq-gui)
+## The app (hypophocus-app)
 
-Start it with `target/release/hq-gui` [double-click it in Finder, or type
-the path in Terminal].
+Start it with `target/release/hypophocus-app` [double-click it in Finder,
+or type the path in Terminal].
 
 1. **Experiments** [top of the sidebar]: type a name, press *Create* and
    choose the folder with the photos. Everything of the experiment is
@@ -62,7 +64,7 @@ the path in Terminal].
    So the whole photo folder can be copied or shared: *Open experiment...*
    and its photo folder adds it to the list [e.g. one from a colleague,
    or after moving it]. The app only remembers which experiments were
-   opened [`Documents/HypoQuantyl/experiments.toml`]; one that is not
+   opened [`Documents/HypoPhocus/experiments.toml`]; one that is not
    found any more is marked so and can be taken off the list.
 2. Set the scale [pixels per mm] and the hours between photos. They are
    saved in `configuration/plate.toml` at once; its other settings [and
@@ -114,9 +116,9 @@ the path in Terminal].
 In the photo folder:
 
 ```bash
-hq init                 # configuration/plate.toml with every setting and its default
+hypophocus init    # configuration/plate.toml with every setting and its default
 # edit it: [detection] pix_per_mm = the image scale
-hq run configuration/plate.toml
+hypophocus run configuration/plate.toml
 ```
 
 This gives the same folders as the app [see above]. Relative paths in
@@ -172,7 +174,7 @@ cyan ring one carried over from a correction in a neighbouring photo.
 `cuts.json` lists every cut point of every seedling and frame.
 
 Corrections go into `cut_corrections.json` next to `plate.toml` [set by
-`hq-gui`, or by hand]:
+the app, or by hand]:
 
 ```json
 {
@@ -187,11 +189,11 @@ Corrections go into `cut_corrections.json` next to `plate.toml` [set by
 - `image` is the photo's name without extension, `seedling` its number in
   `overview.png`, `cut` `top` or `bottom`, and `x`, `y` a point in the
   full-size photo [pixels, as in `cuts.json`].
-- The next `hq run` finds the file by itself and cuts that frame's midline
-  at its point nearest to `x`, `y`. Corrections apply even with
+- The next `hypophocus run` finds the file by itself and cuts that frame's
+  midline at its point nearest to `x`, `y`. Corrections apply even with
   `cut_root` / `cut_cotyledons` off.
 - **Carried over to the neighbouring photos** [`carry_corrections`, on by
-  default]: `hq` follows each corrected point photo by photo. In each
+  default]: HypoPhocus follows each corrected point photo by photo. In each
   photo the point moves onto that photo's midline when it is within 1 mm;
   otherwise the line is re-traced to it, starting where the stem starts
   on the way [so going back in time the point shrinks back with the
@@ -212,7 +214,7 @@ Corrections go into `cut_corrections.json` next to `plate.toml` [set by
     correction is then used instead.
 - A point 1 to 5 mm off the detected midline [e.g. where the line stopped
   at a bend but the stem goes on to the cotyledons] re-traces the line:
-  `hq` follows the stem from the point to the line, through bright and
+  HypoPhocus follows the stem from the point to the line, through bright and
   dark line-like pixels, and uses that instead of the line beyond where
   they meet. Length, tip angle, curvature and growth are then measured on
   the re-traced line. `cuts.json` marks such points `retraced`. Check the
@@ -220,14 +222,14 @@ Corrections go into `cut_corrections.json` next to `plate.toml` [set by
   wrong way.
 - A point more than 5 mm from that seedling's midline is ignored with a
   warning [e.g. when changed settings have renumbered the seedlings].
-- `hq run` only reads the file and never overwrites it.
+- `hypophocus run` only reads the file and never overwrites it.
 - To delete corrections:
 
   ```bash
-  hq clear-cuts plate.toml                                       # all
-  hq clear-cuts plate.toml --image DSC_0079                      # one photo
-  hq clear-cuts plate.toml --seedling 14                         # one seedling, every photo
-  hq clear-cuts plate.toml --image DSC_0079 --seedling 14 --cut top   # one point
+  hypophocus clear-cuts plate.toml                                       # all
+  hypophocus clear-cuts plate.toml --image DSC_0079                      # one photo
+  hypophocus clear-cuts plate.toml --seedling 14                         # one seedling, every photo
+  hypophocus clear-cuts plate.toml --image DSC_0079 --seedling 14 --cut top   # one point
   ```
 
 ## The fitted curves
@@ -345,7 +347,7 @@ Folders: `configuration/` is the folder of `plate.toml`; `raw_data/`,
 | `raw_data/results.json` | the settings and every number above |
 | `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
-| `configuration/cut_corrections.json` | your corrections [never written by `hq run`; see above] |
+| `configuration/cut_corrections.json` | your corrections [never written by `hypophocus run`; see above] |
 | `timelapse/seedling_<n>.gif`, `timelapse/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]; `plot.timelapse_midlines = true` also draws the analysed midline and the cut points. `plot.timelapse = false` turns them off [about 10 % longer runs and 1 MB per seedling] |
 
 ## Development
@@ -368,11 +370,13 @@ Rules for the app [`gui/`]:
 
 ## Origin
 
-`hq` grew out of a Rust port of [HypoQuantyl](https://github.com/jbustamante35/hypoquantyl)
+HypoPhocus grew out of a Rust port of [HypoQuantyl](https://github.com/jbustamante35/hypoquantyl)
 by Julian Bustamante [MIT license, see LICENSE], which measures growth
 kinematics from images of single seedlings. The growth curve and the REGR
 follow HypoQuantyl's. The port of the original MATLAB pipeline is on the
-`rust` branch.
+[`rust` branch of softwaremanufaktur/hypoquantyl](https://github.com/softwaremanufaktur/hypoquantyl/tree/rust);
+from there the analysis of whole plates became a program of its own, this
+one [its history starts in that repository, on the `rust-plate` branch].
 
 HypoQuantyl was used in: [Separate sites of action for cry1 and phot1
 blue-light receptors in the Arabidopsis hypocotyl](https://www.cell.com/current-biology/fulltext/S0960-9822(24)01562-8),
