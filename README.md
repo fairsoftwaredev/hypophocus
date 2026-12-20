@@ -417,7 +417,7 @@ kinematics from images of single seedlings. The growth curve and the REGR
 follow HypoQuantyl's. The port of the original MATLAB pipeline is on the
 [`rust` branch of softwaremanufaktur/hypoquantyl](https://github.com/softwaremanufaktur/hypoquantyl/tree/rust);
 from there the analysis of whole plates became a program of its own, this
-one [its history starts in that repository, on the `rust-plate` branch].
+one.
 
 HypoQuantyl was used in: [Separate sites of action for cry1 and phot1
 blue-light receptors in the Arabidopsis hypocotyl](https://www.cell.com/current-biology/fulltext/S0960-9822(24)01562-8),
