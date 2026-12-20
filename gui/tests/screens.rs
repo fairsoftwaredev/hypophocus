@@ -419,6 +419,31 @@ fn screenshots() {
         save(&mut h, &out, "8b_carried_ring_photo_before.png");
     }
 
+    // 8c. A line found by the guided search [magenta edge, a note in the
+    // top bar], if the results have one: the first one found
+    let guided = {
+        let e = h.state().exp.as_ref().unwrap();
+        e.cuts.as_ref().and_then(|c| {
+            c.seedlings.iter().enumerate().find_map(|(si, s)| {
+                s.frames.iter().enumerate().find_map(|(f, fc)| {
+                    let fc = fc.as_ref()?;
+                    (fc.guided && fc.uncut.len() > 1).then(|| (si, f, fc.uncut[fc.uncut.len() / 2]))
+                })
+            })
+        })
+    };
+    if let Some((si, f, at)) = guided {
+        let e = h.state_mut().exp.as_mut().unwrap();
+        e.seedling = Some(si);
+        e.frame = f;
+        e.view = Some(View {
+            zoom: 1.2,
+            center: egui::pos2(at[0], at[1]),
+        });
+        wait_photo(&mut h);
+        save(&mut h, &out, "8c_guided_line.png");
+    }
+
     // 9. Seedlings and groups: two groups, one left out; colours in the
     // photo
     {

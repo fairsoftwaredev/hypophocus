@@ -82,15 +82,23 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                     .color(Color32::WHITE),
             );
             if let (Some(i), Some(c)) = (e.seedling, &e.cuts) {
-                if c.seedlings[i]
-                    .frames
-                    .get(e.frame)
-                    .map_or(true, |f| f.is_none())
-                {
-                    ui.label(
-                        egui::RichText::new("(not found in this photo)")
-                            .color(Color32::from_gray(160)),
-                    );
+                match c.seedlings[i].frames.get(e.frame) {
+                    Some(Some(f)) if f.guided => {
+                        ui.label(
+                            egui::RichText::new("(found by the guided search: please check)")
+                                .color(MAGENTA),
+                        )
+                        .on_hover_text(
+                            "Not detected in this photo: looked for again along its line in a neighbouring photo",
+                        );
+                    }
+                    Some(Some(_)) => {}
+                    _ => {
+                        ui.label(
+                            egui::RichText::new("(not found in this photo)")
+                                .color(Color32::from_gray(160)),
+                        );
+                    }
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

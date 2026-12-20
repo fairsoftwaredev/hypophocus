@@ -187,6 +187,12 @@ Open for the re-tracing:
   board behind the plate for a darker, even background; fix the
   detection afterwards if still needed.
 
+- **Clean up the colours and marks** of the lines and cut points
+  [overview, timelapse, app]: by now red / orange / brown / grey for the
+  use, group colours in the app, dashed for not found, a magenta edge for
+  the guided search, white / cyan dots, cyan rings and dark grey dots for
+  cut points. Fewer, clearer marks and one legend shared by all of them.
+
 - **Settings screen in the app** instead of editing plate.toml: each
   adjustable setting with an example picture of its effect [before and
   after]. Decide then whether plate.toml gets a clearer name [e.g.
