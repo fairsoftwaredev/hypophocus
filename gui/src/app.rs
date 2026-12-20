@@ -828,7 +828,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
 fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     if !e.log.is_empty() {
         egui::CollapsingHeader::new("Log")
-            .default_open(e.running())
+            .default_open(false)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
