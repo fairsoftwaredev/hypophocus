@@ -599,7 +599,7 @@ impl App {
                         Err(e) => self.new_error = Some(e),
                         Ok(name) => {
                             if let Some(photos) = rfd::FileDialog::new()
-                                .set_title(format!("Folder with the photos of {name}"))
+                                .set_title(format!("Select folder with the photos of {name}"))
                                 .pick_folder()
                             {
                                 match experiments::create(&self.base, &name, &photos) {
