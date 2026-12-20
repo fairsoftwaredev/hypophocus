@@ -880,6 +880,11 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     }
 }
 
+/// The run button's colour.
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 114, 178);
+/// Hints about the analysis [changes not used yet, the tip].
+const HINT: egui::Color32 = egui::Color32::from_rgb(0, 200, 240);
+
 /// Bottom of the sidebar: status, log, the big run button and "Show results".
 fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     if !e.log.is_empty() {
@@ -904,13 +909,15 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
             ui.label("Analysing... this takes a minute or two.");
         });
     } else if e.unanalysed {
-        ui.colored_label(
-            egui::Color32::from_rgb(0, 200, 240),
-            "Changes since the last analysis: run it to use them.",
-        );
+        ui.colored_label(HINT, "Changes since the last analysis: run it to use them.");
     } else if let Some((tip, button, frame)) = e.fast_track() {
-        ui.small(tip);
-        if ui.small_button(button).clicked() {
+        ui.label(egui::RichText::new(tip).small().color(HINT));
+        // Secondary: only a frame in the colour of the run button
+        let go = egui::Button::new(button)
+            .fill(egui::Color32::TRANSPARENT)
+            .stroke(egui::Stroke::new(1.5, ACCENT))
+            .min_size(egui::vec2(ui.available_width(), 26.0));
+        if ui.add(go).clicked() {
             e.frame = frame;
         }
     } else if e.cuts.is_none() && !e.frames.is_empty() {
@@ -934,7 +941,7 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     } else {
         "Re-run analysis"
     };
-    let accent = egui::Color32::from_rgb(0, 114, 178);
+    let accent = ACCENT;
     let run = egui::Button::new(
         egui::RichText::new(label)
             .size(17.0)
