@@ -4,7 +4,8 @@
 //! `results/` the results. So a photo folder can be copied or shared as a
 //! whole. The app only remembers which experiments were opened, in
 //! `experiments.toml` in its own folder [Documents/HypoPhocus unless
-//! HYPOPHOCUS_EXPERIMENTS names another].
+//! HYPOPHOCUS_EXPERIMENTS names another; on Windows the Documents folder
+//! the system names, e.g. one moved to OneDrive].
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -25,12 +26,27 @@ pub fn base_dir() -> PathBuf {
     documents().join("HypoPhocus")
 }
 
+/// The user's Documents folder. On Windows the system says where it is
+/// [it follows a Documents folder moved to OneDrive or by IT]; elsewhere,
+/// and if Windows does not answer, the Documents folder in the home folder.
 fn documents() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Documents")
+    known_documents().unwrap_or_else(|| {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Documents")
+    })
+}
+
+#[cfg(windows)]
+fn known_documents() -> Option<PathBuf> {
+    dirs::document_dir()
+}
+
+#[cfg(not(windows))]
+fn known_documents() -> Option<PathBuf> {
+    None
 }
 
 /// The settings file of the experiment in photo folder `photos`.
