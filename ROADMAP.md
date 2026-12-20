@@ -46,15 +46,16 @@ Ideas agreed on for later, and what is built of them so far.
 - Ready-made downloads, so nobody has to install Rust or type commands:
   a version tag makes GitHub build a DMG for Apple silicon Macs, a ZIP
   with HypoPhocus.exe and a Linux tar.gz, on a draft release. With the
-  app icon [Sarah's pick, gui/assets/icon.svg].
+  app icon [Sarah's pick, gui/assets/icon.svg]. Pressing *Publish* on the
+  release also publishes both crates [Trusted Publishing]. First: 0.1.2.
+- Windows: the app's folder is in the Documents folder the system names,
+  so it follows a Documents folder moved to OneDrive [a list already in
+  %USERPROFILE%\Documents\HypoPhocus is not carried over].
 
 **Later:**
 - Signing: a Developer ID from Apple [99 USD a year] plus notarisation,
   and a Windows code-signing certificate, so the app opens without the
   extra first-start step and IT departments allow it more easily.
-- Windows: find Documents with the system's own lookup, which follows a
-  Documents folder moved to OneDrive; now it is always
-  %USERPROFILE%\Documents.
 - Intel Macs, an AppImage for Linux, if anyone asks.
 
 After a run, the user opens the result in a GUI, corrects it by hand, and
