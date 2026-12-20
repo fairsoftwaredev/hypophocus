@@ -274,7 +274,7 @@ fn smooth_columns(m: &Mat, w: usize) -> Mat {
 
 /// Mean, standard error and count of values, NaN ignored [no values: NaN;
 /// one value: standard error 0].
-fn mean_sem(v: impl Iterator<Item = f64>) -> (f64, f64, f64) {
+pub(crate) fn mean_sem(v: impl Iterator<Item = f64>) -> (f64, f64, f64) {
     let v: Vec<f64> = v.filter(|x| !x.is_nan()).collect();
     let n = v.len() as f64;
     if v.is_empty() {

@@ -312,11 +312,15 @@ the app, or by hand]:
   x0, n, the largest REGR and where it is, the end of the growth zone
   [where v reaches 95 % of vmax], R².
 - **Bending curve**, through the tip angle [degrees] over time t [hours]:
-  `angle(t) = start + amplitude / (1 + exp(-(t - t_half) / width))`.
-  Reported: start and end angle, amplitude, t_half [time of half the
-  bending], width, the steepest bending rate [amplitude / (4 width),
-  degrees / h], the time from 10 % to 90 % of the bending [4.39 width],
-  R².
+  a sigmoid, reported as GraphPad Prism's four-parameter logistic with X
+  in hours, `angle(t) = bottom + (top - bottom) / (1 + 10^((EC50 - t) *
+  hillslope))`. Reported: bottom [angle before the bending], hillslope
+  [per hour], top [angle after it], EC50 [time of half the bending,
+  hours], R², and from these the amplitude [top - bottom], the steepest
+  bending rate [degrees / h] and the time from 10 % to 90 % of the
+  bending [hours]. Fitted as freely as in Prism: EC50 may lie outside
+  the recorded hours, and a seedling that does not bend gets a fit all
+  the same, with a poor R².
 
 Each analysed seedling gets both fits [`fits.csv`, and a figure per
 seedling in `fits/` to check them]. Each group gets a fit through its mean
@@ -333,9 +337,11 @@ Two things to know:
   limit [`fit.apex_fraction = 1`]. The REGR peak is reported within the
   measured distances; when it sits at the first one [0.67 mm], the growth
   zone starts closer to the apex than can be measured.
-- The bending is assumed to happen while recording [t_half between the
-  first and last frame]. A seedling that does not bend gets a poor R²;
-  check R² before using the parameters.
+- Where EC50 lies outside the recorded hours [the bending had begun
+  before the first photo, or goes on after the last], only part of the
+  sigmoid is seen: R² can be high while bottom or top is extrapolated far
+  beyond the data [up to +-360 degrees]. Check EC50 against the recorded
+  hours, and R², before using the parameters.
 
 ## The cut-offs
 
@@ -407,8 +413,10 @@ Folders: `configuration/` is the folder of `plate.toml`; `raw_data/`,
 | `raw_data/lengths.csv` | midline length [mm] per seedling and frame |
 | `raw_data/velocity.csv`, `raw_data/regr.csv`, `plots/growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
 | `raw_data/regr_map.csv`, `plots/regr_map.png` | mean REGR over time and distance |
+| `raw_data/regr_map_<group>.csv`, `plots/regr_map_groups.png` | the same per group; the figure has a map per group on one colour scale |
 | `raw_data/tip_angle.csv`, `raw_data/tip_angle_relative.csv`, `plots/tip_angle.png` | tip angle per frame: mean, sem, n, each seedling |
 | `raw_data/curvature.csv`, `raw_data/curvature_sem.csv`, `plots/curvature.png` | mean curvature over distance and time |
+| `raw_data/curvature_<group>.csv`, `raw_data/curvature_<group>_sem.csv`, `plots/curvature_groups.png` | the same per group; the figure has a map per group on one colour scale |
 | `raw_data/fits.csv` | the fitted parameters of each analysed seedling |
 | `raw_data/velocity_fit.csv`, `raw_data/regr_fit.csv`, `raw_data/tip_angle_fit.csv` | the fitted curves of each seedling and group |
 | `plots/fits/seedling_<n>.png` | each seedling's velocity and tip angle with its fits |

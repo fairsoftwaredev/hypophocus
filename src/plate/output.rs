@@ -16,9 +16,11 @@
 //!     stem as found, not always the whole hypocotyl]
 //!   - growth: `velocity.csv`, `regr.csv` [a row per distance from the
 //!     apex: mean, standard error, count, then each analysed seedling],
-//!     `regr_map.csv` [a row per distance, a column per time window]
+//!     `regr_map.csv` [a row per distance, a column per time window];
+//!     with groups `regr_map_<group>.csv`
 //!   - bending: `tip_angle.csv`, `tip_angle_relative.csv`,
-//!     `curvature.csv`, `curvature_sem.csv`
+//!     `curvature.csv`, `curvature_sem.csv`; with groups
+//!     `curvature_<group>.csv`, `curvature_<group>_sem.csv`
 //!   - fits: `fits.csv` [a row per analysed seedling], `velocity_fit.csv`,
 //!     `regr_fit.csv`, `tip_angle_fit.csv` [the fitted curves]; with groups
 //!     `groups.csv`, `groups_velocity.csv`, `groups_regr.csv`,
@@ -30,8 +32,9 @@
 //!   not found in that frame, drawn from the nearest frame; white dot:
 //!   automatic cut, cyan: corrected by hand], `growth.png`,
 //!   `regr_map.png`, `tip_angle.png`, `curvature.png`, with groups
-//!   `group_<name>.png` and `groups_overlay.png` [all groups in one
-//!   figure]; `previews/` [`previews = true`: the overview for every
+//!   `group_<name>.png`, `groups_overlay.png` [all groups in one
+//!   figure], `regr_map_groups.png` and `curvature_groups.png` [a map per
+//!   group, on one colour scale]; `previews/` [`previews = true`: the overview for every
 //!   frame]
 //!   - `fits/`: a figure per seedling: its data and fits
 //! - `timelapse/`: an animated GIF per seedling and per group
@@ -462,6 +465,58 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     &plots.join("regr_map.png"),
                 )?;
                 res["growth_map"] = json!({"hours": wh, "regr": (0..nw).map(|w| map.data[w*dist.len()..(w+1)*dist.len()].to_vec()).collect::<Vec<_>>()});
+                // The same map per group, side by side on one colour scale
+                if !cfg.groups.0.is_empty() {
+                    let mut maps: Vec<(String, usize, Mat)> = Vec::new();
+                    for (name, nums) in &cfg.groups.0 {
+                        let members: Vec<usize> = used
+                            .iter()
+                            .copied()
+                            .filter(|&i| nums.contains(&numbers[i]))
+                            .collect();
+                        let mut gm = Mat::zeros(dist.len(), nw);
+                        gm.data.fill(f64::NAN);
+                        for w in 0..nw {
+                            let rows: Vec<&[f64]> = members
+                                .iter()
+                                .filter_map(|&i| {
+                                    r.growth[i].as_ref()?.regr_t.get(w).map(|v| &v[..])
+                                })
+                                .collect();
+                            let (m, _, _) = super::regr::mean_sem(&rows);
+                            for (d, v) in m.iter().enumerate() {
+                                gm.data[w * dist.len() + d] = *v;
+                            }
+                        }
+                        write_map_csv(
+                            &raw.join(format!("regr_map_{}.csv", clean(name))),
+                            &gm,
+                            &dist,
+                            &wh,
+                        )?;
+                        maps.push((name.clone(), members.len(), gm));
+                    }
+                    let panels: Vec<Panel> = maps
+                        .iter()
+                        .map(|(name, n, m)| Panel {
+                            map: m,
+                            title: format!("{name}: REGR (% / h)\n{n} seedlings"),
+                            range: cfg.plot.regr_range,
+                            nticks: 4,
+                            colors: Colors::Jet,
+                        })
+                        .collect();
+                    figure(
+                        &panels,
+                        &Axes {
+                            length_mm: dist[dist.len() - 1] - dist[0],
+                            hours_per_column: hpf,
+                            first_column_hours: first_h,
+                            mark_column: 0,
+                        },
+                        &plots.join("regr_map_groups.png"),
+                    )?;
+                }
             }
         }
         res["growth"] = json!({
@@ -582,6 +637,43 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                 &plots.join("curvature.png"),
             )?;
             bj["curvature"] = json!({"distance_mm": dist, "mean": k, "sem": ke});
+            // The same map per group, side by side on one colour scale
+            if !cfg.groups.0.is_empty() {
+                let mut maps: Vec<(String, usize, Mat)> = Vec::new();
+                for (name, nums) in &cfg.groups.0 {
+                    let members: Vec<&Mat> = b
+                        .averaged
+                        .iter()
+                        .filter(|&&i| nums.contains(&numbers[i]))
+                        .filter_map(|&i| b.seedlings[i].curvature.as_ref())
+                        .collect();
+                    let (m, e) = map_mean_sem(&members, k.rows, k.cols);
+                    let n = clean(name);
+                    write_map_csv(&raw.join(format!("curvature_{n}.csv")), &m, &dist, &hours)?;
+                    write_map_csv(&raw.join(format!("curvature_{n}_sem.csv")), &e, &dist, &hours)?;
+                    maps.push((name.clone(), members.len(), m));
+                }
+                let panels: Vec<Panel> = maps
+                    .iter()
+                    .map(|(name, n, m)| Panel {
+                        map: m,
+                        title: format!("{name}: curvature (deg / mm, + = {side})\n{n} seedlings"),
+                        range: cfg.plot.curvature_range,
+                        nticks: 5,
+                        colors: Colors::Diverging,
+                    })
+                    .collect();
+                figure(
+                    &panels,
+                    &Axes {
+                        length_mm: b.curvature_length_mm,
+                        hours_per_column: hpf,
+                        first_column_hours: 0.0,
+                        mark_column: 0,
+                    },
+                    &plots.join("curvature_groups.png"),
+                )?;
+            }
         }
         res["bending"] = bj;
     }
@@ -681,6 +773,20 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
 }
 
 /// A map: a row per distance from the apex, a column per time [hours].
+/// Mean and standard error of maps of `rows` x `cols`, cell by cell, as
+/// for the whole plate [NaN cells left out].
+fn map_mean_sem(maps: &[&Mat], rows: usize, cols: usize) -> (Mat, Mat) {
+    let (mut m, mut e) = (Mat::zeros(rows, cols), Mat::zeros(rows, cols));
+    for c in 0..cols {
+        for r in 0..rows {
+            let (u, se, _) = crate::bending::mean_sem(maps.iter().map(|x| x.get(r, c)));
+            m.set(r, c, u);
+            e.set(r, c, se);
+        }
+    }
+    (m, e)
+}
+
 fn write_map_csv(path: &Path, m: &Mat, dist: &[f64], hours: &[f64]) -> Result<()> {
     let mut s = String::from("distance_mm");
     for h in hours {
@@ -760,7 +866,7 @@ fn clean(name: &str) -> String {
 
 const GROWTH_COLS: &str =
     "vmax_mm_h,k_per_mm,x0_mm,n,regr_peak_pct_h,regr_peak_at_mm,growth_zone_95_mm,growth_r2";
-const BENDING_COLS: &str = "angle_start_deg,angle_end_deg,amplitude_deg,t_half_h,width_h,max_rate_deg_h,t_10_90_h,bending_r2";
+const BENDING_COLS: &str = "bottom_deg,hillslope_per_h,top_deg,ec50_h,bending_r2,amplitude_deg,max_rate_deg_h,t_10_90_h";
 
 fn growth_vals(s: Option<&GrowthSummary>) -> [f64; 8] {
     s.map_or([f64::NAN; 8], |s| {
@@ -780,14 +886,14 @@ fn growth_vals(s: Option<&GrowthSummary>) -> [f64; 8] {
 fn bending_vals(s: Option<&BendingSummary>) -> [f64; 8] {
     s.map_or([f64::NAN; 8], |s| {
         [
-            s.angle_start,
-            s.angle_end,
+            s.bottom,
+            s.hillslope,
+            s.top,
+            s.ec50,
+            s.r2,
             s.amplitude,
-            s.t_half,
-            s.width,
             s.max_rate,
             s.t_10_90,
-            s.r2,
         ]
     })
 }
@@ -1235,7 +1341,7 @@ fn write_fits(
         write(&raw.join("groups_tip_angle.csv"), &table(ca, xh, &cad))?;
     }
     res["fits"] = json!({"seedlings": js, "groups": jg,
-        "about": "growth: v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n), x mm from the apex, v mm / h. bending: angle(t) = angle_start + amplitude / (1 + exp(-(t - t_half) / width)), t hours, degrees. *_params: the fitted parameters in that order."});
+        "about": "growth: v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n), x mm from the apex, v mm / h. bending: angle(t) = a0 + amp / (1 + exp(-(t - t_half) / width)), t hours, degrees [bending_params: a0, amp, t_half, width]; reported as Prism's four-parameter logistic Y = bottom + (top - bottom) / (1 + 10^((ec50 - X) * hillslope)), X hours: bottom = a0, top = a0 + amp, ec50 = t_half, hillslope = 1 / (width ln 10). *_params: the fitted parameters in that order."});
     Ok(())
 }
 

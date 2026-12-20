@@ -10,7 +10,12 @@
 //! - **Bending curve**: tip angle over time, a sigmoid from the starting
 //!   angle to the final one, angle(t) = a0 + amp / (1 + exp(-(t - t_half) /
 //!   width)). The steepest bending rate is amp / (4 width), and bending
-//!   from 10 % to 90 % of amp takes 4.39 width.
+//!   from 10 % to 90 % of amp takes 4.39 width. Reported as GraphPad
+//!   Prism's four-parameter logistic with X in hours, Y = Bottom + (Top -
+//!   Bottom) / (1 + 10^((EC50 - X) HillSlope)): Bottom = a0, Top = a0 +
+//!   amp, EC50 = t_half, HillSlope = 1 / (width ln 10). Fitted without
+//!   limits on where or how steep the bending is, as in Prism: a seedling
+//!   that does not bend gets a poor fit and R², not a dropped one.
 //!
 //! Fit: least squares within bounds. A pattern search from a few starting
 //! points finds the region, Levenberg-Marquardt finishes.
@@ -280,14 +285,14 @@ pub fn fit_bending(t: &[f64], a: &[f64]) -> Option<Fit> {
         .iter()
         .find(|p| (p.1 - a0) * amp.signum() >= 0.5 * amp.abs())
         .map_or(t0 + span / 2.0, |p| p.0);
-    // The bending is assumed to happen while recording: t_half in the
-    // recorded time [else start and amplitude are not defined by the data]
-    let lb = [-90.0, -180.0, t0, span / 200.0];
-    let ub = [90.0, 180.0, t1, span / 2.0];
+    // Free as in Prism: the limits only keep the numbers finite [EC50 may
+    // lie outside the recorded time; then Bottom or Top is a guess]
+    let lb = [-360.0, -720.0, t0 - 5.0 * span, span / 1000.0];
+    let ub = [360.0, 720.0, t1 + 5.0 * span, 5.0 * span];
     let mut starts = Vec::new();
-    for th in [mid, t0 + span / 4.0, t0 + span / 2.0] {
+    for th in [mid, t0 + span / 4.0, t0 + span / 2.0, t0 + 3.0 * span / 4.0] {
         for w in [span / 20.0, span / 8.0, span / 3.0] {
-            starts.push([a0.clamp(-90.0, 90.0), amp.clamp(-180.0, 180.0), th, w]);
+            starts.push([a0.clamp(-360.0, 360.0), amp.clamp(-720.0, 720.0), th, w]);
         }
     }
     fit(bending_curve, t, a, &starts, lb, ub, &|_| true)
@@ -343,32 +348,38 @@ pub fn growth_summary(f: &Fit, from_mm: f64, to_mm: f64) -> GrowthSummary {
     }
 }
 
-/// What a bending curve says [degrees, hours].
+/// What a bending curve says [degrees, hours], as Prism's four-parameter
+/// logistic with X in hours, and the bending it describes.
 #[derive(Clone, Debug, Serialize)]
 pub struct BendingSummary {
-    pub angle_start: f64,
+    /// Tip angle before the bending [degrees]
+    pub bottom: f64,
+    /// Steepness [per hour]
+    pub hillslope: f64,
+    /// Tip angle after the bending [degrees]
+    pub top: f64,
+    /// Time of half the bending [hours]
+    pub ec50: f64,
+    pub r2: f64,
+    /// Top - Bottom [degrees]
     pub amplitude: f64,
-    pub angle_end: f64,
-    pub t_half: f64,
-    pub width: f64,
     /// Steepest bending rate [degrees / h]
     pub max_rate: f64,
     /// Time from 10 % to 90 % of the bending [hours]
     pub t_10_90: f64,
-    pub r2: f64,
 }
 
 pub fn bending_summary(f: &Fit) -> BendingSummary {
     let p = &f.params;
     BendingSummary {
-        angle_start: p[0],
+        bottom: p[0],
+        hillslope: 1.0 / (p[3] * 10f64.ln()),
+        top: p[0] + p[1],
+        ec50: p[2],
+        r2: f.r2,
         amplitude: p[1],
-        angle_end: p[0] + p[1],
-        t_half: p[2],
-        width: p[3],
         max_rate: p[1] / (4.0 * p[3]),
         t_10_90: 2.0 * 9f64.ln() * p[3],
-        r2: f.r2,
     }
 }
 
@@ -404,8 +415,29 @@ mod tests {
         let f = fit_bending(&t, &a).unwrap();
         let s = bending_summary(&f);
         assert!((s.amplitude - 30.0).abs() < 2.0, "{s:?}");
-        assert!((s.t_half - 5.0).abs() < 0.5, "{s:?}");
+        assert!((s.ec50 - 5.0).abs() < 0.5, "{s:?}");
         assert!((s.max_rate - 5.0).abs() < 1.0, "{s:?}");
+        // Prism's four-parameter logistic gives the same curve
+        let prism = |x: f64| s.bottom + (s.top - s.bottom) / (1.0 + 10f64.powf((s.ec50 - x) * s.hillslope));
+        for &x in &t {
+            assert!((prism(x) - bending_curve(x, &f.params)).abs() < 1e-9);
+        }
+        assert!((s.hillslope - 1.0 / (1.5 * 10f64.ln())).abs() < 0.05, "{s:?}");
+    }
+
+    #[test]
+    fn bending_outside_the_recorded_time_is_still_fitted() {
+        // Half the bending after the last photo: fitted all the same
+        let truth = [0.0, 40.0, 26.0, 3.0];
+        let t: Vec<f64> = (0..24).map(|i| i as f64).collect();
+        let a: Vec<f64> = t.iter().map(|&x| bending_curve(x, &truth)).collect();
+        let f = fit_bending(&t, &a).unwrap();
+        assert!(f.r2 > 0.99, "{f:?}");
+        assert!(f.params[2] > 23.0, "{f:?}");
+        // and a seedling that does not bend gets a fit too, a poor one
+        let flat: Vec<f64> = t.iter().map(|&x| ((x * 1.7).sin()) * 2.0).collect();
+        let f = fit_bending(&t, &flat).unwrap();
+        assert!(f.r2 < 0.5, "{f:?}");
     }
 
     #[test]
