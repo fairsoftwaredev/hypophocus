@@ -82,8 +82,20 @@ fn write(path: &Path, s: &str) -> Result<()> {
 /// Draw one frame's midlines and numbers at (x0, 0) of the picture. A
 /// seedling not found in this frame is drawn dashed, with its midline from
 /// the nearest frame it was found in.
-fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
+fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, fw: f64, hpf: f64) {
     let nf = r.frames.len();
+    // The title, smaller where the frame is narrow; the numbers below it
+    let title = format!(
+        "{}  (hour {})",
+        frame_name(&r.frames[f]),
+        crate::plot::label(f as f64 * hpf)
+    );
+    let margin = (fw * 0.04).clamp(6.0, 20.0);
+    let mut size = 30.0;
+    while size > 12.0 && pic.text_width(&title, size) > fw - 2.0 * margin {
+        size -= 1.0;
+    }
+    let below_title = 8.0 + pic.cap_height(size) + 8.0;
     for (t, u) in r.tracks.iter().zip(&r.uses) {
         let found = t.frames[f].as_ref();
         let near = found.or_else(|| {
@@ -121,23 +133,58 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
             pic.label(
                 &t.number.to_string(),
                 pts[0][0] + 6.0,
-                (pts[0][1] - 34.0).max(0.0),
+                (pts[0][1] - 34.0).max(below_title),
                 26.0,
                 YELLOW,
             );
         }
     }
-    pic.label(
-        &format!(
-            "{}  (hour {})",
-            frame_name(&r.frames[f]),
-            crate::plot::label(f as f64 * hpf)
-        ),
-        x0 + 20.0,
-        8.0,
-        30.0,
-        WHITE,
-    );
+    pic.label(&title, x0 + margin, 8.0, size, WHITE);
+}
+
+/// The overview's legend: its parts, each kept on one line where it fits
+/// [else wrapped at spaces], in lines at most `width` wide at `size`.
+fn legend_lines(pic: &Picture, parts: &[&str], size: f32, width: f64) -> Vec<String> {
+    const SEP: &str = "    ";
+    let fits = |s: &str| pic.text_width(s, size) <= width;
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for part in parts {
+        let joined = if line.is_empty() {
+            part.to_string()
+        } else {
+            format!("{line}{SEP}{part}")
+        };
+        if fits(&joined) {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        if fits(part) {
+            line = part.to_string();
+            continue;
+        }
+        // Too long for a line of its own: word by word
+        for word in part.split(' ') {
+            let joined = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if fits(&joined) || line.is_empty() {
+                line = joined;
+            } else {
+                lines.push(std::mem::replace(&mut line, word.to_string()));
+            }
+        }
+        lines.push(std::mem::take(&mut line));
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()> {
@@ -146,25 +193,39 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
     let get = |f: usize| r.previews.iter().find(|p| p.0 == f);
     if let (Some(a), Some(b)) = (get(0), get(nf - 1)) {
         let gap = 20;
-        let mut pic = Picture::new(a.1 + gap + b.1, a.2.max(b.2) + 90)?;
+        let w = a.1 + gap + b.1;
+        let h = a.2.max(b.2);
+        // The legend in as many lines as the width needs [smaller text in
+        // a narrow picture], each group of marks starting a new line
+        let size = (w as f32 / 45.0).clamp(15.0, 28.0);
+        let margin = (w as f64 * 0.03).clamp(8.0, 20.0);
+        let probe = Picture::new(1, 1)?;
+        let mut lines = Vec::new();
+        for group in [
+            &[
+                "red: analysed",
+                "orange: growth left out [see seedlings.csv], tip angle analysed",
+                "brown: fragment, left out",
+                "grey: left out by select / exclude",
+                "dashed: not found in this frame [midline of the nearest frame]",
+            ][..],
+            &[
+                "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]",
+                "cyan dot: corrected by hand [white ring: the automatic one]",
+                "cyan ring: carried over from a correction in a neighbouring photo [see cuts.json]",
+            ][..],
+        ] {
+            lines.extend(legend_lines(&probe, group, size, w as f64 - 2.0 * margin));
+        }
+        let step = (size * 1.43).round() as usize;
+        let mut pic = Picture::new(w, h + 10 + lines.len() * step)?;
         pic.grey(0, 0, a.1, a.2, &a.3);
         pic.grey(a.1 + gap, 0, b.1, b.2, &b.3);
-        draw_frame(&mut pic, r, 0, 0.0, hpf);
-        draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, hpf);
-        pic.label(
-            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
-            20.0,
-            (a.2.max(b.2) + 8) as f64,
-            28.0,
-            WHITE,
-        );
-        pic.label(
-            "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]    cyan dot: corrected by hand [white ring: the automatic one]    cyan ring: carried over from a correction in a neighbouring photo [see cuts.json]",
-            20.0,
-            (a.2.max(b.2) + 48) as f64,
-            28.0,
-            WHITE,
-        );
+        draw_frame(&mut pic, r, 0, 0.0, a.1 as f64, hpf);
+        draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, b.1 as f64, hpf);
+        for (k, line) in lines.iter().enumerate() {
+            pic.label(line, margin, (h + 8 + k * step) as f64, size, WHITE);
+        }
         pic.save(&plots.join("overview.png"))?;
     }
     if cfg.data.previews {
@@ -173,7 +234,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
         for (f, w, h, px) in &r.previews {
             let mut pic = Picture::new(*w, *h)?;
             pic.grey(0, 0, *w, *h, px);
-            draw_frame(&mut pic, r, *f, 0.0, hpf);
+            draw_frame(&mut pic, r, *f, 0.0, *w as f64, hpf);
             pic.save(&pd.join(format!("{}.png", frame_name(&r.frames[*f]))))?;
         }
     }
