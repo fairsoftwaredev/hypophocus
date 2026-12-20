@@ -208,6 +208,16 @@ Open for the re-tracing:
   adjustable setting with an example picture of its effect [before and
   after]. Decide then whether plate.toml gets a clearer name [e.g.
   settings.toml; old experiments must still open].
+- **Find the settings for an experiment automatically:** photo quality
+  differs a lot between series [light, contrast, background stripes,
+  focus], and not every user has the time or knowledge to fine-tune the
+  detection. One button that tries the detection settings on the
+  experiment's own photos and keeps those that work best. To decide
+  then: what "best" is measured by [e.g. seedlings found in most photos,
+  few gaps and suggested lines, few fragments, lines as long as the
+  stems; or the user's own corrections where there are some], which
+  settings it may change, and whether it only proposes [before / after,
+  as on the settings screen] or sets them.
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
