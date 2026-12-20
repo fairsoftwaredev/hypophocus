@@ -51,7 +51,11 @@ allow HypoPhocus.
 
 The downloads are built by GitHub [`.github/workflows/downloads.yml`]
 when a version tag is pushed, e.g. `git tag v0.1.2 && git push origin
-v0.1.2`. That makes a *draft* release; check it and press *Publish*.
+v0.1.2` [the version in Cargo.toml and gui/Cargo.toml]. That makes a
+*draft* release; check it and press *Publish*. Publishing it also
+publishes both crates to crates.io [by Trusted Publishing: set up once
+per crate on crates.io, Settings > Trusted Publishing, repository
+`fairsoftwaredev/hypophocus`, workflow `downloads.yml`].
 
 ## Building
 
