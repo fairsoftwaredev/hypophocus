@@ -33,6 +33,12 @@ builds it with `hq`]:
   any other], saved in `plate.toml` [`[group_colours]`] and used in the
   photo, `group_<name>.png`, `groups_overlay.png` and the timelapse.
   Tab goes through the sidebar from top to bottom.
+- Everything of an experiment is saved in its photo folder:
+  `configuration/` [plate.toml with the experiment's name, corrections,
+  cuts.json, midlines.json] and `results/` [`raw_data/`, `plots/` with
+  `fits/`, `timelapse/`], so a photo folder can be shared as a whole.
+  *Open experiment...* adds one to the app's list. Experiments made the
+  old way [a folder in Documents/HypoQuantyl] are not listed any more.
 
 **Later:** a ready-made Mac app to download, so nobody
 has to install Rust or type commands.

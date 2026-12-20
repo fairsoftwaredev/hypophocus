@@ -12,9 +12,11 @@ use std::sync::mpsc::{channel, Receiver};
 
 pub struct App {
     pub base: PathBuf,
-    pub experiments: Vec<String>,
+    pub experiments: Vec<experiments::Entry>,
     new_name: String,
     new_error: Option<String>,
+    /// An experiment in the list whose settings file is gone
+    missing: Option<experiments::Entry>,
     pub exp: Option<Experiment>,
     /// Asks before deleting all corrections
     confirm_clear_all: bool,
@@ -30,12 +32,15 @@ enum RunMsg {
 
 pub struct Experiment {
     pub name: String,
+    /// Its settings file [in <photo folder>/configuration]
     pub toml: PathBuf,
+    /// The photo folder [data.images, from the settings file's folder]
+    pub photos: PathBuf,
     pub settings: Settings,
     pub settings_error: Option<String>,
     pub frames: Vec<PathBuf>,
     pub frames_error: Option<String>,
-    /// Output folder of the run [results/<photo folder>]
+    /// Results folder [<photo folder>/results]
     pub result_dir: Option<PathBuf>,
     pub cuts: Option<Cuts>,
     pub corrections: Corrections,
@@ -71,17 +76,20 @@ impl App {
             experiments,
             new_name: String::new(),
             new_error: None,
+            missing: None,
             exp: None,
             confirm_clear_all: false,
             analysis_height: 150.0,
         }
     }
 
-    pub fn open(&mut self, name: &str) {
-        let toml = self.base.join(name).join(experiments::SETTINGS);
+    /// Open the experiment of settings file `toml`.
+    pub fn open(&mut self, toml: &Path) {
+        self.missing = None;
         let mut e = Experiment {
-            name: name.to_string(),
-            toml,
+            name: experiments::name_of(toml),
+            toml: toml.to_path_buf(),
+            photos: PathBuf::new(),
             settings: Settings {
                 images: String::new(),
                 extension: "tif".into(),
@@ -133,24 +141,26 @@ impl Experiment {
         self.textures.clear();
         self.loader = None;
         self.photo_error = None;
-        if self.settings.images.is_empty() {
-            return;
+        let conf = self.config_dir();
+        self.photos = conf.join(&self.settings.images);
+        if let Ok(p) = self.photos.canonicalize() {
+            self.photos = p;
         }
-        match list_frames(Path::new(&self.settings.images), &self.settings.extension) {
+        match list_frames(&self.photos, &self.settings.extension) {
             Ok(f) => self.frames = f,
             Err(err) => self.frames_error = Some(format!("{err:#}")),
         }
         self.frame = self.frame.min(self.frames.len().saturating_sub(1));
         if let Ok(cfg) = PlateConfig::load(&self.toml) {
             let dir = cfg.result_dir();
-            self.cuts = Cuts::load(&dir.join(CUTS)).ok();
-            self.corrections = Corrections::load(&dir.join(CORRECTIONS))
+            self.cuts = Cuts::load(&conf.join(CUTS)).ok();
+            self.corrections = Corrections::load(&conf.join(CORRECTIONS))
                 .ok()
                 .flatten()
                 .unwrap_or_default();
             // Corrections saved after the last analysis
             let modified = |f: &str| {
-                std::fs::metadata(dir.join(f))
+                std::fs::metadata(conf.join(f))
                     .and_then(|m| m.modified())
                     .ok()
             };
@@ -161,7 +171,7 @@ impl Experiment {
                 (Some(c), Some(k)) => c > k,
                 _ => false,
             };
-            self.result_dir = Some(dir);
+            self.result_dir = Some(dir.canonicalize().unwrap_or(dir));
         }
         if self
             .seedling
@@ -169,6 +179,11 @@ impl Experiment {
         {
             self.seedling = None;
         }
+    }
+
+    /// Folder of the settings file: corrections, cuts.json.
+    pub fn config_dir(&self) -> PathBuf {
+        self.toml.parent().unwrap_or(Path::new(".")).to_path_buf()
     }
 
     pub fn running(&self) -> bool {
@@ -226,16 +241,12 @@ impl Experiment {
     }
 
     pub fn save_corrections(&mut self) {
-        if let Some(dir) = &self.result_dir {
-            let r = std::fs::create_dir_all(dir)
-                .map_err(anyhow::Error::from)
-                .and_then(|_| self.corrections.save(&dir.join(CORRECTIONS)));
-            if let Err(err) = r {
-                self.log
-                    .push(format!("Error: could not save the corrections: {err:#}"));
-            }
-            self.unanalysed = true;
+        let dir = self.config_dir();
+        if let Err(err) = self.corrections.save(&dir.join(CORRECTIONS)) {
+            self.log
+                .push(format!("Error: could not save the corrections: {err:#}"));
         }
+        self.unanalysed = true;
     }
 
     /// Set or replace a correction for the shown photo.
@@ -289,6 +300,7 @@ impl Experiment {
                 let cfg = PlateConfig::load(&toml)?;
                 let res = hypoquantyl::plate::run(&cfg, &|s| send(RunMsg::Log(s)))?;
                 let dir = hypoquantyl::plate::output::write_all(&cfg, &res)?;
+                let dir = dir.canonicalize().unwrap_or(dir);
                 send(RunMsg::Log(format!("Results in {}", dir.display())));
                 Ok(())
             })();
@@ -381,7 +393,7 @@ impl App {
                     ui.centered_and_justified(|ui| {
                         ui.label(
                             egui::RichText::new(if self.experiments.is_empty() {
-                                "Create an experiment in the sidebar to start."
+                                "Create an experiment in the sidebar, or open one, to start."
                             } else {
                                 "Choose an experiment in the sidebar."
                             })
@@ -444,18 +456,43 @@ impl App {
                 ui.label(egui::RichText::new("No experiments yet.").italics());
             }
             let mut open = None;
-            let current = self.exp.as_ref().map(|e| e.name.clone());
-            for name in &self.experiments {
-                if ui
-                    .selectable_label(current.as_deref() == Some(name.as_str()), name)
-                    .clicked()
-                {
-                    open = Some(name.clone());
+            let current = self.exp.as_ref().map(|e| e.toml.clone());
+            for x in &self.experiments {
+                let on = current.as_ref() == Some(&x.toml)
+                    || self.missing.as_ref().is_some_and(|m| m.toml == x.toml);
+                let label = if x.found {
+                    egui::RichText::new(&x.name)
+                } else {
+                    egui::RichText::new(format!("{} [not found]", x.name)).weak()
+                };
+                if ui.selectable_label(on, label).clicked() {
+                    open = Some(x.clone());
                 }
             }
-            if let Some(n) = open {
-                if current.as_deref() != Some(n.as_str()) {
-                    self.open(&n);
+            if let Some(x) = open {
+                if !x.found {
+                    self.exp = None;
+                    self.missing = Some(x);
+                } else if current.as_ref() != Some(&x.toml) {
+                    self.open(&x.toml);
+                }
+            }
+            if let Some(m) = self.missing.clone() {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!(
+                            "{} is not there any more [moved, renamed or deleted?]. If it was moved: Open experiment... and choose its photo folder.",
+                            m.toml.display()
+                        ))
+                        .small()
+                        .color(egui::Color32::from_rgb(230, 160, 60)),
+                    )
+                    .wrap(),
+                );
+                if ui.button("Remove from the list").clicked() {
+                    let _ = experiments::forget(&self.base, &m.toml);
+                    self.missing = None;
+                    self.experiments = experiments::list(&self.base);
                 }
             }
             ui.add_space(6.0);
@@ -463,7 +500,7 @@ impl App {
             ui.horizontal(|ui| {
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut self.new_name)
-                        .hint_text("name, e.g. Doro_phot1")
+                        .hint_text("name, e.g. Doro phot1")
                         .desired_width(170.0),
                 );
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -471,30 +508,55 @@ impl App {
                     self.new_error = None;
                 }
                 if (ui.button("Create").clicked() || enter) && !self.new_name.trim().is_empty() {
-                    match experiments::create(&self.base, &self.new_name) {
+                    match experiments::check_name(&self.new_name) {
+                        Err(e) => self.new_error = Some(e),
                         Ok(name) => {
-                            self.new_name.clear();
+                            if let Some(photos) = rfd::FileDialog::new()
+                                .set_title(format!("Folder with the photos of {name}"))
+                                .pick_folder()
+                            {
+                                match experiments::create(&self.base, &name, &photos) {
+                                    Ok(toml) => {
+                                        self.new_name.clear();
+                                        self.new_error = None;
+                                        self.experiments = experiments::list(&self.base);
+                                        self.open(&toml);
+                                    }
+                                    Err(e) => self.new_error = Some(format!("{e:#}")),
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            ui.small("Create asks for the folder with the photos: the settings and results are saved in it.");
+            if ui
+                .button("Open experiment...")
+                .on_hover_text("An experiment made before or by someone else: choose its photo folder")
+                .clicked()
+            {
+                if let Some(dir) = rfd::FileDialog::new()
+                    .set_title("Photo folder of the experiment")
+                    .pick_folder()
+                {
+                    match experiments::open_existing(&self.base, &dir) {
+                        Ok(toml) => {
                             self.new_error = None;
                             self.experiments = experiments::list(&self.base);
-                            self.open(&name);
+                            self.open(&toml);
                         }
                         Err(e) => self.new_error = Some(format!("{e:#}")),
                     }
                 }
-            });
-            match experiments::folder_name(&self.new_name) {
-                Ok(f) if f != self.new_name => {
-                    ui.small(format!("Folder: {f}"));
-                }
-                Err(e) if !self.new_name.trim().is_empty() => {
-                    ui.colored_label(egui::Color32::from_rgb(230, 120, 60), e);
-                }
-                _ => {}
             }
             if let Some(e) = &self.new_error {
-                ui.colored_label(egui::Color32::from_rgb(230, 80, 60), e);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(e).color(egui::Color32::from_rgb(230, 80, 60)),
+                    )
+                    .wrap(),
+                );
             }
-            ui.small(format!("Stored in {}", self.base.display()));
 
             let Some(e) = &mut self.exp else { return };
             ui.separator();
@@ -508,41 +570,7 @@ impl App {
 fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &mut bool) {
     // Photos
     ui.label(egui::RichText::new("Photos").strong());
-    if e.settings.images.is_empty() {
-        ui.label("No photo folder chosen yet.");
-    } else {
-        ui.add(egui::Label::new(egui::RichText::new(&e.settings.images).small()).wrap());
-    }
-    if ui
-        .add_enabled(!e.running(), egui::Button::new("Choose photo folder..."))
-        .clicked()
-    {
-        if let Some(dir) = rfd::FileDialog::new()
-            .set_title("Folder with the photos")
-            .pick_folder()
-        {
-            e.settings.images = dir.display().to_string();
-            // The extension of the photos found there
-            if let Ok(rd) = std::fs::read_dir(&dir) {
-                let exts: Vec<String> = rd
-                    .filter_map(|x| x.ok())
-                    .filter_map(|x| {
-                        x.path()
-                            .extension()
-                            .map(|s| s.to_string_lossy().to_lowercase())
-                    })
-                    .filter(|x| ["tif", "tiff", "png", "jpg", "jpeg", "bmp"].contains(&x.as_str()))
-                    .collect();
-                if !exts.is_empty() && !exts.contains(&e.settings.extension.to_lowercase()) {
-                    e.settings.extension = exts[0].clone();
-                }
-            }
-            e.save_settings();
-            e.frame = 0;
-            e.view = None;
-            e.reload();
-        }
-    }
+    ui.add(egui::Label::new(egui::RichText::new(e.photos.display().to_string()).small()).wrap());
     if let Some(err) = &e.frames_error {
         ui.colored_label(egui::Color32::from_rgb(230, 80, 60), err);
     } else if !e.frames.is_empty() {

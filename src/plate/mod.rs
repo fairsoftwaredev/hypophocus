@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlateConfig {
+    pub experiment: PlateExperiment,
     pub data: PlateData,
     pub detection: PlateParams,
     pub tracking: PlateTracking,
@@ -43,6 +44,18 @@ pub struct PlateConfig {
     /// [`crate::plot::SERIES_COLOURS`] by its place in `groups`]
     pub group_colours: std::collections::BTreeMap<String, String>,
     pub plot: PlatePlot,
+    /// Folder of the settings file [set by `load`; "" : the working
+    /// folder]: corrections are read from it, `cuts.json` and
+    /// `midlines.json` written to it
+    #[serde(skip)]
+    pub dir: PathBuf,
+}
+
+/// What the experiment is called [shown in the app's list].
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlateExperiment {
+    pub name: String,
 }
 
 /// Fitted curves [see [`fit`]].
@@ -151,9 +164,9 @@ pub struct PlateData {
 impl Default for PlateData {
     fn default() -> Self {
         PlateData {
-            images: PathBuf::new(),
+            images: PathBuf::from(".."),
             extension: "tif".into(),
-            output: PathBuf::from("hq_plate_output"),
+            output: PathBuf::from("../results"),
             hours_per_frame: 1.0,
             select: Vec::new(),
             exclude: Vec::new(),
@@ -295,6 +308,7 @@ impl PlateConfig {
             .with_context(|| format!("could not read the settings file {}", path.display()))?;
         let mut cfg = Self::parse(&txt).with_context(|| format!("in {}", path.display()))?;
         let base = path.parent().unwrap_or(Path::new("."));
+        cfg.dir = base.to_path_buf();
         for p in [&mut cfg.data.images, &mut cfg.data.output] {
             if !p.as_os_str().is_empty() && p.is_relative() {
                 *p = base.join(&*p);
@@ -303,22 +317,19 @@ impl PlateConfig {
         Ok(cfg)
     }
 
-    /// Folder the results of this run go to: `output`/<name of the image
-    /// folder>, e.g. images = ".../sarah/tiff_Doro" gives
-    /// hq_plate_output/tiff_Doro.
+    /// Folder the results go to [`data.output`].
     pub fn result_dir(&self) -> PathBuf {
-        let imgs = &self.data.images;
-        let name = imgs
-            .file_name()
-            .map(|n| n.to_os_string())
-            .or_else(|| {
-                // "." or ".." : the name of the folder it stands for
-                imgs.canonicalize()
-                    .ok()
-                    .and_then(|p| p.file_name().map(|n| n.to_os_string()))
-            })
-            .unwrap_or_else(|| "images".into());
-        self.data.output.join(name)
+        self.data.output.clone()
+    }
+
+    /// Folder of the settings file: corrections [`cut_corrections.json`],
+    /// `cuts.json` and `midlines.json`.
+    pub fn config_dir(&self) -> PathBuf {
+        if self.dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            self.dir.clone()
+        }
     }
 
     pub fn parse(txt: &str) -> Result<Self> {
@@ -716,7 +727,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
     // 2. Tracking and numbers
     let mut tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
     // Cuts, automatic and corrected by hand [cuts::CORRECTIONS]
-    let cfile = cfg.result_dir().join(cuts::CORRECTIONS);
+    let cfile = cfg.config_dir().join(cuts::CORRECTIONS);
     let corr = cuts::Corrections::load(&cfile)?.unwrap_or_default();
     let names: Vec<String> = frames
         .iter()
@@ -1262,11 +1273,16 @@ mod tests {
     }
 
     #[test]
-    fn results_go_to_a_folder_named_after_the_images() {
-        let mut c = PlateConfig::default();
-        c.data.images = PathBuf::from("/Users/me/hypo/sarah/tiff_Doro");
-        assert_eq!(c.result_dir(), PathBuf::from("hq_plate_output/tiff_Doro"));
-        c.data.images = PathBuf::from("/Users/me/hypo/sarah/tiff_Doro/");
-        assert_eq!(c.result_dir(), PathBuf::from("hq_plate_output/tiff_Doro"));
+    fn paths_are_relative_to_the_settings_file() {
+        let base = std::env::temp_dir().join(format!("hq-paths-{}", std::process::id()));
+        let conf = base.join("photos").join("configuration");
+        std::fs::create_dir_all(&conf).unwrap();
+        std::fs::write(conf.join("plate.toml"), TEMPLATE).unwrap();
+        let c = PlateConfig::load(&conf.join("plate.toml")).unwrap();
+        assert_eq!(c.config_dir(), conf);
+        assert_eq!(c.data.images, conf.join(".."));
+        assert_eq!(c.result_dir(), conf.join("../results"));
+        assert_eq!(PlateConfig::default().config_dir(), PathBuf::from("."));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

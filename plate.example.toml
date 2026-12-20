@@ -10,11 +10,16 @@
 # and [groups] [e.g. one per genotype]. The same images and [detection]
 # and [tracking] settings always give the same numbers.
 
+[experiment]
+name = ""                   # shown in the app's list of experiments
+
 [data]
-images = ""                 # folder with the frames, one photo per time point [name order]
+images = ".."               # folder with the frames, one photo per time point [name order];
+                            # "..": this file is in <photo folder>/configuration
 extension = "tif"           # extension of the frames [any letter case]
-output = "hq_plate_output"  # results go to a subfolder named after the image folder,
-                            # e.g. images ".../tiff_Doro" -> hq_plate_output/tiff_Doro
+output = "../results"       # results folder: raw_data/ [tables], plots/ [figures; fits/],
+                            # timelapse/. Corrections, cuts.json and midlines.json stay
+                            # in the folder of this file
 hours_per_frame = 1.0       # time between frames [hours]
 select = []                 # seedling numbers to analyse, e.g. [3, 4, 5, 7, 15, 45]; [] : all
 exclude = []                # seedling numbers to leave out

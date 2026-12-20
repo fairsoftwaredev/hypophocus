@@ -1,16 +1,23 @@
-//! Experiments: one folder each, with its own plate.toml, under one main
-//! folder [Documents/HypoQuantyl unless HQ_EXPERIMENTS names another].
+//! Experiments. Each lives in its photo folder: `configuration/` holds
+//! its settings [`plate.toml`, with the experiment's name], the cut
+//! corrections and what the app reads back [`cuts.json`, `midlines.json`];
+//! `results/` the results. So a photo folder can be copied or shared as a
+//! whole. The app only remembers which experiments were opened, in
+//! `experiments.toml` in its own folder [Documents/HypoQuantyl unless
+//! HQ_EXPERIMENTS names another].
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 
-/// Name of the settings file in each experiment folder
+/// Name of the settings file
 pub const SETTINGS: &str = "plate.toml";
-/// Results folder in each experiment folder [relative to plate.toml]
-const RESULTS: &str = "results";
+/// Folder of the settings in the photo folder
+pub const CONFIGURATION: &str = "configuration";
+/// The list of experiments opened, in the app's folder
+const LIST: &str = "experiments.toml";
 
-/// The folder that holds all experiments.
+/// The app's own folder.
 pub fn base_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("HQ_EXPERIMENTS") {
         return PathBuf::from(d);
@@ -22,64 +29,201 @@ pub fn base_dir() -> PathBuf {
     home.join("Documents").join("HypoQuantyl")
 }
 
-/// A folder name from what the user typed: spaces become underscores;
-/// only letters, digits, - and _ are allowed.
-pub fn folder_name(typed: &str) -> std::result::Result<String, String> {
-    let joined = typed.split_whitespace().collect::<Vec<_>>().join("_");
-    if joined.is_empty() {
-        return Err("Please enter a name.".into());
-    }
-    if let Some(c) = joined
-        .chars()
-        .find(|c| !(c.is_ascii_alphanumeric() || *c == '_' || *c == '-'))
-    {
-        return Err(format!(
-            "'{c}' is not allowed: use letters [a-z, A-Z], digits, - and _ only."
-        ));
-    }
-    if joined.len() > 64 {
-        return Err("Please use at most 64 characters.".into());
-    }
-    Ok(joined)
+/// The settings file of the experiment in photo folder `photos`.
+pub fn settings_file(photos: &Path) -> PathBuf {
+    photos.join(CONFIGURATION).join(SETTINGS)
 }
 
-/// The experiments in `base` [folders with a plate.toml], by name.
-pub fn list(base: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(base)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().join(SETTINGS).is_file())
-                .filter_map(|e| e.file_name().to_str().map(str::to_string))
-                .collect()
+/// An experiment in the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    /// Its settings file
+    pub toml: PathBuf,
+    /// The settings file is there [not moved or deleted]
+    pub found: bool,
+}
+
+/// The name of the experiment of settings file `toml`: as written in it,
+/// else the photo folder's name.
+pub fn name_of(toml: &Path) -> String {
+    let written = std::fs::read_to_string(toml)
+        .ok()
+        .and_then(|s| s.parse::<DocumentMut>().ok())
+        .and_then(|d| {
+            d.get("experiment")
+                .and_then(|t| t.get("name"))
+                .and_then(Item::as_str)
+                .map(|s| s.trim().to_string())
         })
-        .unwrap_or_default();
-    v.sort_by_key(|s| s.to_lowercase());
+        .filter(|s| !s.is_empty());
+    written.unwrap_or_else(|| {
+        let dir = toml.parent().unwrap_or(Path::new(""));
+        let dir = if dir.file_name().is_some_and(|n| n == CONFIGURATION) {
+            dir.parent().unwrap_or(dir)
+        } else {
+            dir
+        };
+        dir.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "experiment".into())
+    })
+}
+
+fn read_list(base: &Path) -> Vec<PathBuf> {
+    std::fs::read_to_string(base.join(LIST))
+        .ok()
+        .and_then(|s| s.parse::<DocumentMut>().ok())
+        .and_then(|d| {
+            d.get("experiments").and_then(Item::as_array).map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(PathBuf::from)
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn write_list(base: &Path, v: &[PathBuf]) -> Result<()> {
+    std::fs::create_dir_all(base)
+        .with_context(|| format!("could not make the folder {}", base.display()))?;
+    let mut doc = DocumentMut::new();
+    let a: toml_edit::Array = v.iter().map(|p| p.display().to_string()).collect();
+    doc["experiments"] = toml_edit::value(a);
+    doc.decor_mut().set_prefix(
+        "# Settings files of the experiments opened in the app [each in\n\
+         # <photo folder>/configuration/plate.toml]\n",
+    );
+    let f = base.join(LIST);
+    std::fs::write(&f, doc.to_string()).with_context(|| format!("could not write {}", f.display()))
+}
+
+/// The experiments opened before, by name.
+pub fn list(base: &Path) -> Vec<Entry> {
+    let mut v: Vec<Entry> = read_list(base)
+        .into_iter()
+        .map(|toml| Entry {
+            name: name_of(&toml),
+            found: toml.is_file(),
+            toml,
+        })
+        .collect();
+    v.sort_by_key(|e| e.name.to_lowercase());
     v
 }
 
-/// Make a new experiment folder with a fresh plate.toml; returns its
-/// folder name.
-pub fn create(base: &Path, typed: &str) -> Result<String> {
-    let name = folder_name(typed).map_err(anyhow::Error::msg)?;
-    let dir = base.join(&name);
-    if dir.exists() {
-        bail!("An experiment or folder named {name} exists already.");
+/// Add settings file `toml` to the list [once].
+fn remember(base: &Path, toml: &Path) -> Result<()> {
+    let mut v = read_list(base);
+    if !v.iter().any(|p| p == toml) {
+        v.push(toml.to_path_buf());
+        write_list(base, &v)?;
     }
-    std::fs::create_dir_all(&dir)
+    Ok(())
+}
+
+/// Take settings file `toml` off the list [the files stay].
+pub fn forget(base: &Path, toml: &Path) -> Result<()> {
+    let v: Vec<PathBuf> = read_list(base).into_iter().filter(|p| p != toml).collect();
+    write_list(base, &v)
+}
+
+/// A name for an experiment from what the user typed [spaces at the ends
+/// dropped].
+pub fn check_name(typed: &str) -> std::result::Result<String, String> {
+    let name = typed.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return Err("Please enter a name.".into());
+    }
+    if name.chars().count() > 64 {
+        return Err("Please use at most 64 characters.".into());
+    }
+    Ok(name)
+}
+
+/// The extension of the photos in `dir`, if any are there.
+fn photo_extension(dir: &Path) -> Option<String> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut exts: Vec<String> = rd
+        .filter_map(|x| x.ok())
+        .filter_map(|x| {
+            x.path()
+                .extension()
+                .map(|s| s.to_string_lossy().to_lowercase())
+        })
+        .filter(|x| ["tif", "tiff", "png", "jpg", "jpeg", "bmp"].contains(&x.as_str()))
+        .collect();
+    exts.sort();
+    // The most common one
+    let mut best: Option<(usize, String)> = None;
+    for e in &exts {
+        let n = exts.iter().filter(|x| *x == e).count();
+        if best.as_ref().map_or(true, |b| n > b.0) {
+            best = Some((n, e.clone()));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// A new experiment called `typed` for the photos in `photos`: its
+/// settings in `photos`/configuration, remembered in the list. Returns
+/// the settings file.
+pub fn create(base: &Path, typed: &str, photos: &Path) -> Result<PathBuf> {
+    let name = check_name(typed).map_err(anyhow::Error::msg)?;
+    if list(base)
+        .iter()
+        .any(|e| e.name.to_lowercase() == name.to_lowercase())
+    {
+        bail!("There is an experiment named {name} already.");
+    }
+    let toml = settings_file(photos);
+    if toml.exists() {
+        bail!(
+            "This photo folder has an experiment already [{}]: open it with \"Open experiment...\".",
+            name_of(&toml)
+        );
+    }
+    let ext = photo_extension(photos)
+        .with_context(|| format!("There are no photos in {}.", photos.display()))?;
+    let dir = toml.parent().unwrap();
+    std::fs::create_dir_all(dir)
         .with_context(|| format!("could not make the folder {}", dir.display()))?;
     let mut doc: DocumentMut = hypoquantyl::plate::TEMPLATE
         .parse()
         .context("the settings template is not valid TOML")?;
-    set(&mut doc, "data", "output", RESULTS);
-    std::fs::write(dir.join(SETTINGS), doc.to_string())
-        .with_context(|| format!("could not write {}", dir.join(SETTINGS).display()))?;
-    Ok(name)
+    set(&mut doc, "experiment", "name", name.as_str());
+    set(&mut doc, "data", "extension", ext.as_str());
+    std::fs::write(&toml, doc.to_string())
+        .with_context(|| format!("could not write {}", toml.display()))?;
+    remember(base, &toml)?;
+    Ok(toml)
+}
+
+/// An experiment made before or elsewhere [e.g. a photo folder copied
+/// from someone else]: `picked` is its photo folder, its configuration
+/// folder or a folder with a plate.toml. Remembered in the list; returns
+/// the settings file.
+pub fn open_existing(base: &Path, picked: &Path) -> Result<PathBuf> {
+    let toml = [settings_file(picked), picked.join(SETTINGS)]
+        .into_iter()
+        .find(|t| t.is_file())
+        .with_context(|| {
+            format!(
+                "There is no experiment in {}: choose the photo folder of one [it has a folder named {CONFIGURATION}], or make a new one.",
+                picked.display()
+            )
+        })?;
+    let toml = toml.canonicalize().unwrap_or(toml);
+    hypoquantyl::plate::PlateConfig::load(&toml)?;
+    remember(base, &toml)?;
+    Ok(toml)
 }
 
 /// The settings the window edits.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// Folder with the photos ["" : not chosen yet]
+    /// Folder with the photos [relative: to the settings file]
     pub images: String,
     pub extension: String,
     pub pix_per_mm: f64,
@@ -245,53 +389,81 @@ fn set(doc: &mut DocumentMut, table: &str, key: &str, v: impl Into<Value>) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn folder_names() {
-        assert_eq!(
-            folder_name("  Doro  phot1 run 2 ").unwrap(),
-            "Doro_phot1_run_2"
-        );
-        assert_eq!(folder_name("cry1-2024_03").unwrap(), "cry1-2024_03");
-        assert!(folder_name("   ").is_err());
-        assert!(folder_name("a/b").is_err());
-        assert!(folder_name("Sätze").is_err());
+    /// A photo folder with two small photos, in a fresh temporary folder.
+    pub(crate) fn photos(tag: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("hq-gui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("plate 1");
+        std::fs::create_dir_all(&photos).unwrap();
+        for i in 0..2 {
+            std::fs::write(photos.join(format!("p{i}.TIF")), b"").unwrap();
+        }
+        (root.join("app"), photos)
     }
 
     #[test]
-    fn create_and_edit_keeps_comments() {
-        let base = std::env::temp_dir().join(format!("hq-gui-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let name = create(&base, "my experiment").unwrap();
-        assert_eq!(name, "my_experiment");
-        assert_eq!(list(&base), vec!["my_experiment".to_string()]);
-        assert!(create(&base, "my experiment").is_err());
-        let toml = base.join(&name).join(SETTINGS);
+    fn names() {
+        assert_eq!(
+            check_name("  Doro  phot1 run 2 ").unwrap(),
+            "Doro phot1 run 2"
+        );
+        assert_eq!(check_name("Sätze/2").unwrap(), "Sätze/2");
+        assert!(check_name("   ").is_err());
+    }
+
+    #[test]
+    fn create_open_and_share() {
+        let (base, photos) = photos("create");
+        assert!(list(&base).is_empty());
+        let toml = create(&base, " my  experiment ", &photos).unwrap();
+        assert_eq!(toml, photos.join("configuration").join("plate.toml"));
+        let l = list(&base);
+        assert_eq!(l.len(), 1);
+        assert_eq!((l[0].name.as_str(), l[0].found), ("my experiment", true));
+        assert!(
+            create(&base, "My Experiment", &photos).is_err(),
+            "name taken"
+        );
+        assert!(create(&base, "other", &photos).is_err(), "folder taken");
+        // Settings: edited with the comments kept, the photos in ..
         let mut st = read_settings(&toml).unwrap();
-        assert_eq!(st.images, "");
-        st.images = "/data/plate 1".into();
+        assert_eq!((st.images.as_str(), st.extension.as_str()), ("..", "tif"));
         st.pix_per_mm = 31.5;
         st.hours_per_frame = 0.5;
         write_settings(&toml, &st).unwrap();
         assert_eq!(read_settings(&toml).unwrap(), st);
         let text = std::fs::read_to_string(&toml).unwrap();
         assert!(text.contains("# folder with the frames"));
-        assert!(text.contains("output = \"results\""));
-        // hq reads it, with the results in the experiment folder
         let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
         assert_eq!(cfg.detection.pix_per_mm, 31.5);
-        assert!(cfg
-            .result_dir()
-            .starts_with(base.join(&name).join("results")));
-        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(cfg.experiment.name, "my experiment");
+        assert_eq!(cfg.result_dir(), photos.join("configuration/../results"));
+        // Shared: the photo folder copied elsewhere, opened in another app
+        let copy = base.parent().unwrap().join("copied");
+        std::fs::create_dir_all(copy.join("configuration")).unwrap();
+        std::fs::copy(&toml, copy.join("configuration/plate.toml")).unwrap();
+        let other = base.parent().unwrap().join("other app");
+        assert!(open_existing(&other, &base).is_err(), "no experiment there");
+        let t2 = open_existing(&other, &copy).unwrap();
+        assert_eq!(list(&other)[0].name, "my experiment");
+        assert_eq!(
+            open_existing(&other, &copy.join("configuration")).unwrap(),
+            t2
+        );
+        assert_eq!(list(&other).len(), 1, "listed once");
+        // Moved away: listed as not found, and taken off the list
+        std::fs::remove_dir_all(&copy).unwrap();
+        assert!(!list(&other)[0].found);
+        forget(&other, &t2).unwrap();
+        assert!(list(&other).is_empty());
+        std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn groups_round_trip_and_hq_reads_them() {
         use crate::seedlings::Picked;
-        let base = std::env::temp_dir().join(format!("hq-gui-groups-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let name = create(&base, "g").unwrap();
-        let toml = base.join(&name).join(SETTINGS);
+        let (base, photos) = photos("groups");
+        let toml = create(&base, "g", &photos).unwrap();
         assert_eq!(read_picked(&toml).unwrap(), Picked::default());
         let p = Picked {
             include: vec![],
@@ -325,6 +497,6 @@ mod tests {
         let cfg = hypoquantyl::plate::PlateConfig::load(&toml).unwrap();
         assert_eq!(cfg.data.exclude, vec![9, 2]);
         assert_eq!(cfg.groups.of(16), Some("phot 1"));
-        std::fs::remove_dir_all(&base).unwrap();
+        std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
     }
 }

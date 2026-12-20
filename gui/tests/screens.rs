@@ -1,7 +1,7 @@
 //! Screenshots of the window, for checking it by eye. Not run by default:
 //!
-//! HQ_SHOT_IMAGES=<photo folder> HQ_SHOT_RESULTS=<hq output folder holding
-//! the photo folder's results> HQ_SHOT_OUT=<folder for the PNGs>
+//! HQ_SHOT_IMAGES=<photo folder> HQ_SHOT_RESULTS=<folder with cuts.json and
+//! cut_corrections.json of a run on it> HQ_SHOT_OUT=<folder for the PNGs>
 //! cargo test -p hq-gui --release --test screens -- --ignored --nocapture
 
 use egui_kittest::kittest::Queryable;
@@ -63,34 +63,36 @@ fn screenshots() {
     let mut h = harness(App::new(base.clone()));
     save(&mut h, &out, "1_first_start.png");
 
-    // 2. A new experiment, no photos yet
-    let name = experiments::create(&base, "Sarah plate 2").unwrap();
-    h.state_mut().experiments = experiments::list(&base);
-    h.state_mut().open(&name);
-    save(&mut h, &out, "2_new_experiment.png");
-
-    // 3. Photos chosen, results there [as after "Run analysis"; a copy, as
-    // the test changes the corrections]
-    let folder = images.file_name().unwrap();
-    let res = out.join("results");
-    std::fs::create_dir_all(res.join(folder)).unwrap();
-    for f in ["cuts.json", "cut_corrections.json"] {
-        let src = results.join(folder).join(f);
-        if src.exists() {
-            std::fs::copy(&src, res.join(folder).join(f)).unwrap();
+    // 2. A new experiment: the photos [links to them, so that the
+    // configuration folder is made beside them here], not analysed yet
+    let photos = out.join("photos");
+    let _ = std::fs::remove_dir_all(&photos);
+    std::fs::create_dir_all(&photos).unwrap();
+    for f in std::fs::read_dir(&images).unwrap() {
+        let f = f.unwrap().path();
+        if f.is_file() {
+            std::os::unix::fs::symlink(&f, photos.join(f.file_name().unwrap())).unwrap();
         }
     }
-    let results = res;
-    let toml = base.join(&name).join(experiments::SETTINGS);
-    let mut st = experiments::read_settings(&toml).unwrap();
-    st.images = images.display().to_string();
-    experiments::write_settings(&toml, &st).unwrap();
-    let text = std::fs::read_to_string(&toml).unwrap().replace(
-        "output = \"results\"",
-        &format!("output = {:?}", results.display().to_string()),
-    );
-    std::fs::write(&toml, text).unwrap();
-    h.state_mut().open(&name);
+    let toml = experiments::create(&base, "Sarah plate 2", &photos).unwrap();
+    h.state_mut().experiments = experiments::list(&base);
+    h.state_mut().open(&toml);
+    save(&mut h, &out, "2_new_experiment.png");
+
+    // 3. Analysed [cuts and corrections as after "Run analysis", copied
+    // from HQ_SHOT_RESULTS: a configuration folder, or an older results
+    // folder]
+    let folder = images.file_name().unwrap();
+    let conf = photos.join("configuration");
+    for f in ["cuts.json", "cut_corrections.json"] {
+        let src = [results.join(f), results.join(folder).join(f)]
+            .into_iter()
+            .find(|p| p.exists());
+        if let Some(src) = src {
+            std::fs::copy(&src, conf.join(f)).unwrap();
+        }
+    }
+    h.state_mut().open(&toml);
     let last = h.state().exp.as_ref().unwrap().frames.len() - 1;
     h.state_mut().exp.as_mut().unwrap().frame = last;
     wait_photo(&mut h);
@@ -173,11 +175,9 @@ fn screenshots() {
         "dragged 40 points at 200 % = 20 px"
     );
     assert!(h.state().exp.as_ref().unwrap().unanalysed);
-    let saved = hypoquantyl::plate::cuts::Corrections::load(
-        &results.join(folder).join("cut_corrections.json"),
-    )
-    .unwrap()
-    .unwrap();
+    let saved = hypoquantyl::plate::cuts::Corrections::load(&conf.join("cut_corrections.json"))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         saved.get("DSC_0079", 25, End::Top).map(|q| q[1] as f32),
         Some(after[0])

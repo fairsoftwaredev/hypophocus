@@ -43,13 +43,30 @@ cargo install --path .
 Start it with `target/release/hq-gui` [double-click it in Finder, or type
 the path in Terminal].
 
-1. **Experiments** [top of the sidebar]: type a name and press *Create*.
-   Each experiment is a folder in `Documents/HypoQuantyl` [spaces become
-   `_`; only letters, digits, `_` and `-`], with its own `plate.toml` and
-   a `results` folder.
-2. **Choose photo folder…**, and set the scale [pixels per mm] and the
-   hours between photos. They are saved in the experiment's `plate.toml`
-   at once; its other settings [and comments] stay as they are.
+1. **Experiments** [top of the sidebar]: type a name, press *Create* and
+   choose the folder with the photos. Everything of the experiment is
+   saved in that photo folder:
+
+   ```
+   photo folder
+   ├── configuration    plate.toml [settings and the experiment's name],
+   │                    cut_corrections.json, cuts.json, midlines.json
+   └── results
+       ├── raw_data     every table [CSV] and results.json
+       ├── plots        overview, growth, REGR map, tip angle, curvature,
+       │   │            group figures
+       │   └── fits     a figure per seedling with its fits
+       └── timelapse    the GIFs
+   ```
+
+   So the whole photo folder can be copied or shared: *Open experiment...*
+   and its photo folder adds it to the list [e.g. one from a colleague,
+   or after moving it]. The app only remembers which experiments were
+   opened [`Documents/HypoQuantyl/experiments.toml`]; one that is not
+   found any more is marked so and can be taken off the list.
+2. Set the scale [pixels per mm] and the hours between photos. They are
+   saved in `configuration/plate.toml` at once; its other settings [and
+   comments] stay as they are.
 3. **Run analysis** [the blue button at the bottom]. *Show results*
    below it opens the results folder.
 4. **Correct the cut points**: drag a dot to where the hypocotyl really
@@ -70,7 +87,7 @@ the path in Terminal].
      spot with a crosshair; zoomed in, a small map of the whole photo in
      the bottom right corner marks the part shown.
 
-   Corrections are saved in `results/cut_corrections.json` as you go [see
+   Corrections are saved in `configuration/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
 5. **Seedlings and groups** [in the sidebar, under the settings]: seedling
    numbers as in the photo, separated by commas [e.g. `3, 4, 15`; spaces
@@ -94,18 +111,19 @@ the path in Terminal].
 
 ## Running from the command line
 
+In the photo folder:
+
 ```bash
-hq init plate.toml      # a settings file with every setting and its default
-# edit plate.toml: [data] images = the folder with the photos,
-#                  [detection] pix_per_mm = the image scale
-hq run plate.toml
+hq init                 # configuration/plate.toml with every setting and its default
+# edit it: [detection] pix_per_mm = the image scale
+hq run configuration/plate.toml
 ```
 
-Relative paths in `plate.toml` are relative to the file. The results go to
-a subfolder of `output` named after the image folder [default
-`hq_plate_output`, next to `plate.toml`]: images in `.../sarah/tiff_Doro`
-give `hq_plate_output/tiff_Doro`. A 24-frame
-series of 3727 x 3062 photos takes about 30 s on 4 cores.
+This gives the same folders as the app [see above]. Relative paths in
+`plate.toml` are relative to the file: `images = ".."` is the photo
+folder, `output = "../results"` the results folder. Corrections,
+`cuts.json` and `midlines.json` are always next to `plate.toml`. A
+24-frame series of 3727 x 3062 photos takes about 30 s on 4 cores.
 
 The scale [`pix_per_mm`] matters for every number in mm: measure it on a
 ruler in the photos [the test series has none; 30 is an estimate].
@@ -153,7 +171,7 @@ corrected by hand [with a white ring where the automatic one was], and a
 cyan ring one carried over from a correction in a neighbouring photo.
 `cuts.json` lists every cut point of every seedling and frame.
 
-Corrections go into `cut_corrections.json` in the output folder [set by
+Corrections go into `cut_corrections.json` next to `plate.toml` [set by
 `hq-gui`, or by hand]:
 
 ```json
@@ -303,27 +321,31 @@ double-click puts each row in one cell: use Excel's text import instead
 [Data > From Text/CSV; on a Mac File > Import], with comma as separator
 and dot as decimal separator.
 
+Folders: `configuration/` is the folder of `plate.toml`; `raw_data/`,
+`plots/` [with `fits/`] and `timelapse/` are in the results folder
+[`data.output`].
+
 | file | content |
 |---|---|
-| `overview.png` | first and last frame, numbered midlines and cut points |
-| `previews/` | every frame with its midlines [`previews = true`] |
-| `seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth |
-| `lengths.csv` | midline length [mm] per seedling and frame |
-| `velocity.csv`, `regr.csv`, `growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
-| `regr_map.csv`, `regr_map.png` | mean REGR over time and distance |
-| `tip_angle.csv`, `tip_angle_relative.csv`, `tip_angle.png` | tip angle per frame: mean, sem, n, each seedling |
-| `curvature.csv`, `curvature_sem.csv`, `curvature.png` | mean curvature over distance and time |
-| `fits.csv` | the fitted parameters of each analysed seedling |
-| `velocity_fit.csv`, `regr_fit.csv`, `tip_angle_fit.csv` | the fitted curves of each seedling and group |
-| `fits/seedling_<n>.png` | each seedling's velocity and tip angle with its fits |
-| `groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits |
-| `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv` | per group: mean, sem, n and fit |
-| `group_<name>.png` | per group: velocity, REGR and tip angle with the fits |
-| `groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, each group in its colour [`[group_colours]`] |
-| `results.json` | the settings and every number above |
-| `midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
-| `cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
-| `cut_corrections.json` | your corrections [never written by `hq run`; see above] |
+| `plots/overview.png` | first and last frame, numbered midlines and cut points |
+| `plots/previews/` | every frame with its midlines [`previews = true`] |
+| `raw_data/seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth |
+| `raw_data/lengths.csv` | midline length [mm] per seedling and frame |
+| `raw_data/velocity.csv`, `raw_data/regr.csv`, `plots/growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
+| `raw_data/regr_map.csv`, `plots/regr_map.png` | mean REGR over time and distance |
+| `raw_data/tip_angle.csv`, `raw_data/tip_angle_relative.csv`, `plots/tip_angle.png` | tip angle per frame: mean, sem, n, each seedling |
+| `raw_data/curvature.csv`, `raw_data/curvature_sem.csv`, `plots/curvature.png` | mean curvature over distance and time |
+| `raw_data/fits.csv` | the fitted parameters of each analysed seedling |
+| `raw_data/velocity_fit.csv`, `raw_data/regr_fit.csv`, `raw_data/tip_angle_fit.csv` | the fitted curves of each seedling and group |
+| `plots/fits/seedling_<n>.png` | each seedling's velocity and tip angle with its fits |
+| `raw_data/groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits |
+| `raw_data/groups_velocity.csv`, `raw_data/groups_regr.csv`, `raw_data/groups_tip_angle.csv` | per group: mean, sem, n and fit |
+| `plots/group_<name>.png` | per group: velocity, REGR and tip angle with the fits |
+| `plots/groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, each group in its colour [`[group_colours]`] |
+| `raw_data/results.json` | the settings and every number above |
+| `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
+| `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
+| `configuration/cut_corrections.json` | your corrections [never written by `hq run`; see above] |
 | `timelapse/seedling_<n>.gif`, `timelapse/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]; `plot.timelapse_midlines = true` also draws the analysed midline and the cut points. `plot.timelapse = false` turns them off [about 10 % longer runs and 1 MB per seedling] |
 
 ## Development

@@ -9,16 +9,20 @@ hq: hypocotyl growth and bending on whole plates photographed over time
 Usage:
   hq init [plate.toml]
       Write a settings file with every setting and its default
-      [default name: plate.toml].
+      [default: configuration/plate.toml, for running in the photo
+      folder: it then finds the photos in .. and writes the results to
+      ../results].
   hq run <plate.toml> [--threads N]
       Find and number every seedling, follow it through the frames, and
       measure velocity and REGR along the hypocotyl, the fitted growth
-      curves [per seedling and per group] and the bending. Writes
-      overview.png [numbered midlines], CSV tables, figures and
-      results.json into the output folder [see the settings].
+      curves [per seedling and per group] and the bending. Writes the
+      results folder [data.output]: raw_data/ [CSV tables, results.json],
+      plots/ [overview.png with the numbered midlines, figures; fits/]
+      and timelapse/.
       --threads N   use N threads [default: all cores]
-      Cut points corrected by hand are read from cut_corrections.json in
-      the output folder; the cut points used go to cuts.json.
+      Cut points corrected by hand are read from cut_corrections.json
+      next to the settings file; the cut points used go to cuts.json
+      and the midlines to midlines.json there.
   hq clear-cuts <plate.toml> [--image NAME] [--seedling N] [--cut top|bottom]
       Delete cut corrections from cut_corrections.json: all of them, or
       only those matching every option given, e.g. --image DSC_0079 for
@@ -56,13 +60,23 @@ fn run() -> Result<()> {
 }
 
 fn init(args: &[String]) -> Result<()> {
-    let path = args.first().map_or("plate.toml", String::as_str);
+    let path = args
+        .first()
+        .map_or("configuration/plate.toml", String::as_str);
     if std::path::Path::new(path).exists() {
         bail!("{path} exists already; not overwritten");
     }
+    if let Some(d) = std::path::Path::new(path).parent() {
+        if !d.as_os_str().is_empty() {
+            std::fs::create_dir_all(d)
+                .with_context(|| format!("could not make {}", d.display()))?;
+        }
+    }
     std::fs::write(path, hypoquantyl::plate::TEMPLATE)
         .with_context(|| format!("could not write {path}"))?;
-    println!("Wrote {path}: set [data] images and [detection] pix_per_mm, then run hq run {path}");
+    println!(
+        "Wrote {path}: check [data] images and [detection] pix_per_mm, then run hq run {path}"
+    );
     Ok(())
 }
 
@@ -98,7 +112,7 @@ fn clear_cuts(args: &[String]) -> Result<()> {
         bail!("clear-cuts needs the settings file\n\n{USAGE}")
     };
     let cfg = PlateConfig::load(std::path::Path::new(&file))?;
-    let path = cfg.result_dir().join(cuts::CORRECTIONS);
+    let path = cfg.config_dir().join(cuts::CORRECTIONS);
     let Some(mut c) = cuts::Corrections::load(&path)? else {
         println!("No corrections: {} does not exist", path.display());
         return Ok(());
@@ -171,6 +185,7 @@ fn run_plate(args: &[String]) -> Result<()> {
     );
     let r = run(&cfg, &|s| println!("{s}"))?;
     let dir = write_all(&cfg, &r)?;
+    let dir = dir.canonicalize().unwrap_or(dir);
     println!(
         "Done in {:.1} s: results in {}",
         t.elapsed().as_secs_f64(),

@@ -8,12 +8,24 @@ use hq_gui::app::App;
 use hq_gui::experiments;
 use hq_gui::seedlings::Picked;
 
+/// The app's folder, and a photo folder with two small photos.
+fn photo_folder(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("hq-gui-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let photos = root.join("photos");
+    std::fs::create_dir_all(&photos).unwrap();
+    for i in 0..2 {
+        image::GrayImage::from_pixel(40, 40, image::Luma([100]))
+            .save(photos.join(format!("p{i}.png")))
+            .unwrap();
+    }
+    (root.join("app"), photos)
+}
+
 #[test]
 fn sidebar_keeps_its_width() {
-    let base = std::env::temp_dir().join(format!("hq-gui-sidebar-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let name = experiments::create(&base, "Test 1").unwrap();
-    let toml = base.join(&name).join(experiments::SETTINGS);
+    let (base, photos) = photo_folder("sidebar");
+    let toml = experiments::create(&base, "Test 1", &photos).unwrap();
     experiments::write_picked(
         &toml,
         &Picked {
@@ -29,7 +41,7 @@ fn sidebar_keeps_its_width() {
     )
     .unwrap();
     let mut app = App::new(base.clone());
-    app.open(&name);
+    app.open(&toml);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1400.0, 900.0))
         .build_ui_state(
@@ -47,28 +59,15 @@ fn sidebar_keeps_its_width() {
     println!("run button width: {w0} -> {w1}");
     assert!(w1 <= w0 + 0.5, "the sidebar grew from {w0} to {w1}");
     assert!(w1 < 600.0, "sidebar too wide: {w1}");
-    std::fs::remove_dir_all(&base).unwrap();
+    std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }
 
 /// Tab goes through the sidebar from top to bottom, the run button last
 /// [it is drawn at the bottom; "Show results" is off without results].
 #[test]
 fn tab_goes_top_to_bottom() {
-    let base = std::env::temp_dir().join(format!("hq-gui-tab-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let photos = base.join("photos");
-    std::fs::create_dir_all(&photos).unwrap();
-    for i in 0..2 {
-        image::GrayImage::from_pixel(40, 40, image::Luma([100]))
-            .save(photos.join(format!("p{i}.png")))
-            .unwrap();
-    }
-    let name = experiments::create(&base, "Tab").unwrap();
-    let toml = base.join(&name).join(experiments::SETTINGS);
-    let mut st = experiments::read_settings(&toml).unwrap();
-    st.images = photos.display().to_string();
-    st.extension = "png".into();
-    experiments::write_settings(&toml, &st).unwrap();
+    let (base, photos) = photo_folder("tab");
+    let toml = experiments::create(&base, "Tab", &photos).unwrap();
     experiments::write_picked(
         &toml,
         &Picked {
@@ -78,7 +77,7 @@ fn tab_goes_top_to_bottom() {
     )
     .unwrap();
     let mut app = App::new(base.clone());
-    app.open(&name);
+    app.open(&toml);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1400.0, 1000.0))
         .build_ui_state(
@@ -118,9 +117,9 @@ fn tab_goes_top_to_bottom() {
             .unwrap_or_else(|| panic!("'{s}' not reached by Tab: {order:#?}"))
     };
     let want = [
-        "name, e.g. Doro_phot1",
+        "name, e.g. Doro phot1",
         "Create",
-        "Choose photo folder...",
+        "Open experiment...",
         "Scale [pixels per mm]",
         "Hours between photos",
         "empty: all",
@@ -137,5 +136,5 @@ fn tab_goes_top_to_bottom() {
         pos.windows(2).all(|w| w[0] < w[1]),
         "Tab order {pos:?} for {want:#?}"
     );
-    std::fs::remove_dir_all(&base).unwrap();
+    std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }

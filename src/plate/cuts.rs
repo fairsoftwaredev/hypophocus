@@ -1,6 +1,6 @@
 //! Cut points: where each midline was cut, and corrections by hand.
 //!
-//! Every run writes `cuts.json` to the output folder: for each seedling and
+//! Every run writes `cuts.json` next to the settings file: for each seedling and
 //! frame, the top cut [below the cotyledons] and the bottom cut [at the
 //! root-shoot junction], each with where it was cut, where the automatic
 //! detection would have cut, and whether it was corrected by hand.
@@ -21,9 +21,9 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// File name of the corrections, in the output folder
+/// File name of the corrections, next to the settings file
 pub const CORRECTIONS: &str = "cut_corrections.json";
-/// File name of the cut points a run used, in the output folder
+/// File name of the cut points a run used, next to the settings file
 pub const CUTS: &str = "cuts.json";
 
 /// Which end of the midline a cut is at.

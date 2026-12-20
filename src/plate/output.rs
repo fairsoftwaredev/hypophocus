@@ -1,30 +1,39 @@
-//! Files `hq run` writes into the output folder:
+//! Files `hq run` writes. Into the folder of the settings file
+//! [`configuration/` in the app], next to `plate.toml` and
+//! `cut_corrections.json`:
 //!
-//! - `overview.png`: first and last frame with every seedling's midline and
-//!   number [red: analysed, orange: growth left out automatically [tip
-//!   angle and curvature still analysed], brown: a fragment, left out,
-//!   grey: left out by `select` / `exclude`; dashed: not found in that frame, drawn from
-//!   the nearest frame]; `previews/`: the same for every frame
-//!   [`previews = true`]
-//! - `seedlings.csv`: each seedling's number, use and reason, frames found,
-//!   window of its growth measurement
-//! - `lengths.csv`: length of the detected midline per frame [mm; the stem
-//!   as found, not always the whole hypocotyl]
-//! - growth: `velocity.csv`, `regr.csv` [a row per distance from the apex:
-//!   mean, standard error, count, then each analysed seedling],
-//!   `regr_map.csv` [a row per distance, a column per time window],
-//!   `growth.png`, `regr_map.png`
-//! - bending: `tip_angle.csv`, `tip_angle_relative.csv`, `tip_angle.png`,
-//!   `curvature.csv`, `curvature_sem.csv`, `curvature.png`
-//! - fits: `fits.csv` [a row per analysed seedling], `velocity_fit.csv`,
-//!   `regr_fit.csv`, `tip_angle_fit.csv` [the fitted curves], `fits/`
-//!   [a figure per seedling: data and fit]; with groups `groups.csv`,
-//!   `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv`,
-//!   `group_<name>.png` and `groups_overlay.png` [all groups in one figure]
-//! - `results.json`: settings and all numbers; `midlines.json`: every
-//!   seedling's midline per frame [x, y pixels, base to apex]
-//! - `cuts.json`: every cut point per seedling and frame [super::cuts];
-//!   `overview.png` marks them [white: automatic, cyan: corrected by hand]
+//! - `cuts.json`: every cut point per seedling and frame [super::cuts]
+//! - `midlines.json`: every seedling's midline per frame [x, y pixels,
+//!   base to apex]
+//!
+//! Into the results folder [`data.output`]:
+//!
+//! - `raw_data/`: every table, and `results.json` [settings and all
+//!   numbers]
+//!   - `seedlings.csv`: each seedling's number, use and reason, frames
+//!     found, window of its growth measurement
+//!   - `lengths.csv`: length of the detected midline per frame [mm; the
+//!     stem as found, not always the whole hypocotyl]
+//!   - growth: `velocity.csv`, `regr.csv` [a row per distance from the
+//!     apex: mean, standard error, count, then each analysed seedling],
+//!     `regr_map.csv` [a row per distance, a column per time window]
+//!   - bending: `tip_angle.csv`, `tip_angle_relative.csv`,
+//!     `curvature.csv`, `curvature_sem.csv`
+//!   - fits: `fits.csv` [a row per analysed seedling], `velocity_fit.csv`,
+//!     `regr_fit.csv`, `tip_angle_fit.csv` [the fitted curves]; with groups
+//!     `groups.csv`, `groups_velocity.csv`, `groups_regr.csv`,
+//!     `groups_tip_angle.csv`
+//! - `plots/`: `overview.png` [first and last frame with every seedling's
+//!   midline, number and cut points: red: analysed, orange: growth left
+//!   out automatically [tip angle and curvature still analysed], brown: a
+//!   fragment, left out, grey: left out by `select` / `exclude`; dashed:
+//!   not found in that frame, drawn from the nearest frame; white dot:
+//!   automatic cut, cyan: corrected by hand], `growth.png`,
+//!   `regr_map.png`, `tip_angle.png`, `curvature.png`, with groups
+//!   `group_<name>.png` and `groups_overlay.png` [all groups in one
+//!   figure]; `previews/` [`previews = true`: the overview for every
+//!   frame]
+//!   - `fits/`: a figure per seedling: its data and fits
 //! - `timelapse/`: an animated GIF per seedling and per group
 //!   [super::timelapse; `plot.timelapse`]
 
@@ -131,7 +140,7 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
     );
 }
 
-fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
+fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()> {
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     let get = |f: usize| r.previews.iter().find(|p| p.0 == f);
@@ -156,10 +165,10 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
             28.0,
             WHITE,
         );
-        pic.save(&dir.join("overview.png"))?;
+        pic.save(&plots.join("overview.png"))?;
     }
     if cfg.data.previews {
-        let pd = dir.join("previews");
+        let pd = plots.join("previews");
         std::fs::create_dir_all(&pd)?;
         for (f, w, h, px) in &r.previews {
             let mut pic = Picture::new(*w, *h)?;
@@ -195,11 +204,14 @@ fn write_profile_csv(
     write(path, &s)
 }
 
-/// Write every file; returns the output folder.
+/// Write every file; returns the results folder.
 pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     let dir = cfg.result_dir();
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("could not make the output folder {}", dir.display()))?;
+    let (raw, plots) = (dir.join("raw_data"), dir.join("plots"));
+    for d in [&raw, &plots, &cfg.config_dir()] {
+        std::fs::create_dir_all(d)
+            .with_context(|| format!("could not make the folder {}", d.display()))?;
+    }
     let ppm = cfg.detection.pix_per_mm;
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
@@ -209,7 +221,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         .filter(|&i| r.uses[i] == Use::Used)
         .collect();
 
-    write_previews(cfg, r, &dir)?;
+    write_previews(cfg, r, &plots)?;
     super::timelapse::write(cfg, r, &dir)?;
 
     // Seedlings and lengths
@@ -248,7 +260,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             "window_hours": win,
         }));
     }
-    write(&dir.join("seedlings.csv"), &s)?;
+    write(&raw.join("seedlings.csv"), &s)?;
     let mut s = String::from("frame,hours");
     for n in &numbers {
         write!(s, ",seedling_{n}_mm").unwrap();
@@ -264,7 +276,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         }
         s.push('\n');
     }
-    write(&dir.join("lengths.csv"), &s)?;
+    write(&raw.join("lengths.csv"), &s)?;
 
     let mut res = json!({
         "about": "hq: hypocotyls on a whole plate. Seedling numbers as in overview.png. Points are [x, y] pixels of the frames.",
@@ -308,8 +320,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         let (vm, vs, vn) = super::regr::mean_sem(&vr);
         let (rm, rs, rn) = super::regr::mean_sem(&rr);
         if !dist.is_empty() && !vr.is_empty() {
-            write_profile_csv(&dir.join("velocity.csv"), &dist, &vm, &vs, &vn, &vel)?;
-            write_profile_csv(&dir.join("regr.csv"), &dist, &rm, &rs, &rn, &rg)?;
+            write_profile_csv(&raw.join("velocity.csv"), &dist, &vm, &vs, &vn, &vel)?;
+            write_profile_csv(&raw.join("regr.csv"), &dist, &rm, &rs, &rn, &rg)?;
             let n = vr.len();
             line_figure(
                 &[
@@ -341,7 +353,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     },
                 ],
                 None,
-                &dir.join("growth.png"),
+                &plots.join("growth.png"),
             )?;
             // REGR over time: windows x distances, mean over the seedlings
             let nw = r
@@ -365,7 +377,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                 }
                 let first_h = 0.5 * r.window as f64 * hpf;
                 let wh: Vec<f64> = (0..nw).map(|w| first_h + w as f64 * hpf).collect();
-                write_map_csv(&dir.join("regr_map.csv"), &map, &dist, &wh)?;
+                write_map_csv(&raw.join("regr_map.csv"), &map, &dist, &wh)?;
                 figure(
                     &[Panel {
                         map: &map,
@@ -384,7 +396,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         first_column_hours: first_h,
                         mark_column: 0,
                     },
-                    &dir.join("regr_map.png"),
+                    &plots.join("regr_map.png"),
                 )?;
                 res["growth_map"] = json!({"hours": wh, "regr": (0..nw).map(|w| map.data[w*dist.len()..(w+1)*dist.len()].to_vec()).collect::<Vec<_>>()});
             }
@@ -430,8 +442,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     })
                     .collect()
             };
-            write_angle_csv(&dir.join("tip_angle.csv"), abs, &per(false), hpf)?;
-            write_angle_csv(&dir.join("tip_angle_relative.csv"), rel, &per(true), hpf)?;
+            write_angle_csv(&raw.join("tip_angle.csv"), abs, &per(false), hpf)?;
+            write_angle_csv(&raw.join("tip_angle_relative.csv"), rel, &per(true), hpf)?;
             let others = |rel: bool| -> Vec<&[f64]> {
                 b.averaged
                     .iter()
@@ -477,7 +489,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     },
                 ],
                 None,
-                &dir.join("tip_angle.png"),
+                &plots.join("tip_angle.png"),
             )?;
             bj["tip_angle"] = series(abs);
             bj["tip_angle_relative"] = series(rel);
@@ -485,8 +497,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         }
         if let (Some(k), Some(ke)) = (&b.curvature, &b.curvature_sem) {
             let dist = b.distance_mm();
-            write_map_csv(&dir.join("curvature.csv"), k, &dist, &hours)?;
-            write_map_csv(&dir.join("curvature_sem.csv"), ke, &dist, &hours)?;
+            write_map_csv(&raw.join("curvature.csv"), k, &dist, &hours)?;
+            write_map_csv(&raw.join("curvature_sem.csv"), ke, &dist, &hours)?;
             figure(
                 &[Panel {
                     map: k,
@@ -504,14 +516,14 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     first_column_hours: 0.0,
                     mark_column: 0,
                 },
-                &dir.join("curvature.png"),
+                &plots.join("curvature.png"),
             )?;
             bj["curvature"] = json!({"distance_mm": dist, "mean": k, "sem": ke});
         }
         res["bending"] = bj;
     }
-    write_fits(cfg, r, &dir, &mut res)?;
-    write(&dir.join("results.json"), &serde_json::to_string(&res)?)?;
+    write_fits(cfg, r, &raw, &plots, &mut res)?;
+    write(&raw.join("results.json"), &serde_json::to_string(&res)?)?;
 
     // Midlines of every seedling and frame [x, y; base to apex; 0.1 pixel]
     let r1 = |v: f64| (v * 10.0).round() / 10.0;
@@ -530,14 +542,14 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         })
         .collect();
     write(
-        &dir.join("midlines.json"),
+        &cfg.config_dir().join("midlines.json"),
         &serde_json::to_string(&json!({
             "params": cfg.bending,
             "pix_per_mm": ppm,
             "seedlings": mids,
         }))?,
     )?;
-    write_cuts(r, &dir)?;
+    write_cuts(r, &cfg.config_dir())?;
     Ok(dir)
 }
 
@@ -721,7 +733,13 @@ fn regr_curve(p: &[f64; 4], dist: &[f64]) -> Vec<f64> {
 
 /// Fits per seedling and per group: tables, curves, figures and the `fits`
 /// part of results.json.
-fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -> Result<()> {
+fn write_fits(
+    cfg: &PlateConfig,
+    r: &PlateResult,
+    raw: &Path,
+    plots: &Path,
+    res: &mut Value,
+) -> Result<()> {
     let f = &r.fits;
     if !cfg.fit.velocity && !cfg.fit.tip_angle {
         return Ok(());
@@ -767,7 +785,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
         js.push(json!({"seedling": num(i), "group": cfg.groups.of(num(i)), "growth": g, "bending": b,
             "growth_params": f.growth[i].as_ref().map(|x| x.params), "bending_params": f.bending[i].as_ref().map(|x| x.params)}));
     }
-    write(&dir.join("fits.csv"), &s)?;
+    write(&raw.join("fits.csv"), &s)?;
 
     // Fitted curves of each seedling and group
     let fitted_g: Vec<(String, [f64; 4])> = used
@@ -820,7 +838,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
                 }
                 s.push('\n');
             }
-            write(&dir.join(file), &s)?;
+            write(&raw.join(file), &s)?;
         }
     }
     if !fitted_b.is_empty() {
@@ -836,11 +854,11 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
             }
             s.push('\n');
         }
-        write(&dir.join("tip_angle_fit.csv"), &s)?;
+        write(&raw.join("tip_angle_fit.csv"), &s)?;
     }
 
     // One figure per analysed seedling: its data and fits
-    let fd = dir.join("fits");
+    let fd = plots.join("fits");
     std::fs::create_dir_all(&fd)?;
     for &i in &used {
         let gfit: Option<Vec<f64>> = f.growth[i]
@@ -1032,10 +1050,10 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
             });
         }
         if !panels.is_empty() {
-            line_figure(&panels, None, &dir.join(format!("group_{name}.png")))?;
+            line_figure(&panels, None, &plots.join(format!("group_{name}.png")))?;
         }
     }
-    write(&dir.join("groups.csv"), &s)?;
+    write(&raw.join("groups.csv"), &s)?;
 
     // All groups in one figure: mean +- sem of each, a colour per group
     let series = |k: usize| -> Vec<crate::plot::Series> {
@@ -1101,7 +1119,7 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
         });
     }
     if !panels.is_empty() {
-        line_figure(&panels, None, &dir.join("groups_overlay.png"))?;
+        line_figure(&panels, None, &plots.join("groups_overlay.png"))?;
     }
     let table = |head: String, x: Vec<String>, cols: &[Vec<f64>]| {
         let mut s = head;
@@ -1123,13 +1141,13 @@ fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -
         .collect();
     if cfg.growth.regr {
         write(
-            &dir.join("groups_velocity.csv"),
+            &raw.join("groups_velocity.csv"),
             &table(cv, xd.clone(), &cvd),
         )?;
-        write(&dir.join("groups_regr.csv"), &table(cr, xd, &crd))?;
+        write(&raw.join("groups_regr.csv"), &table(cr, xd, &crd))?;
     }
     if r.bending.as_ref().is_some_and(|b| b.tip_angle.is_some()) {
-        write(&dir.join("groups_tip_angle.csv"), &table(ca, xh, &cad))?;
+        write(&raw.join("groups_tip_angle.csv"), &table(ca, xh, &cad))?;
     }
     res["fits"] = json!({"seedlings": js, "groups": jg,
         "about": "growth: v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n), x mm from the apex, v mm / h. bending: angle(t) = angle_start + amplitude / (1 + exp(-(t - t_half) / width)), t hours, degrees. *_params: the fitted parameters in that order."});
