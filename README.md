@@ -55,8 +55,14 @@ v0.1.2`. That makes a *draft* release; check it and press *Publish*.
 
 ## Building
 
-To build it yourself instead: once, install Rust from
-<https://rustup.rs> [on a Mac: the command shown there, in Terminal].
+To build it yourself instead [on any system], install Rust once from
+<https://rustup.rs>:
+
+- **Mac and Linux:** run the command shown there in a terminal [on a Mac:
+  the Terminal app].
+- **Windows:** download and run `rustup-init.exe` from there; it offers
+  to install the Visual Studio C++ build tools Rust needs. Say yes.
+
 Then, in the folder of this repository:
 
 ```bash
