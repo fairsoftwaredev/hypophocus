@@ -246,7 +246,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             t.number,
             cfg.groups.of(t.number).map(clean).unwrap_or_default(),
             use_s,
-            why,
+            csv_text(&why),
             t.found(),
             first.path[0][1],
             first.path[0][0],
@@ -654,6 +654,16 @@ fn write_angle_csv(
 }
 
 /// Make a name safe for a file name or a CSV column.
+/// A text field for a CSV file: in quotes [inner quotes doubled] when it
+/// holds a comma, a quote or a line break, as spreadsheets expect.
+fn csv_text(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
 fn clean(name: &str) -> String {
     let s: String = name
         .trim()
@@ -1152,4 +1162,20 @@ fn write_fits(
     res["fits"] = json!({"seedlings": js, "groups": jg,
         "about": "growth: v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n), x mm from the apex, v mm / h. bending: angle(t) = angle_start + amplitude / (1 + exp(-(t - t_half) / width)), t hours, degrees. *_params: the fitted parameters in that order."});
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_text;
+
+    #[test]
+    fn csv_text_quotes_only_when_needed() {
+        assert_eq!(csv_text(""), "");
+        assert_eq!(csv_text("few matches; no growth"), "few matches; no growth");
+        assert_eq!(
+            csv_text("fragment [4.2 mm, typical 15.2 mm]"),
+            "\"fragment [4.2 mm, typical 15.2 mm]\""
+        );
+        assert_eq!(csv_text("a \"b\""), "\"a \"\"b\"\"\"");
+    }
 }
