@@ -119,7 +119,7 @@ or type the path in Terminal].
    are yours. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
    - ← → previous/next photo, at the same zoom and image area;
-   - ↑ ↓ previous/next seedling;
+   - ↑ ↓ previous/next seedling, Esc for none;
    - scroll wheel or two-finger swipe to move [in the direction set in
      your system settings], Shift + scroll or a side scroll wheel [e.g.
      Logitech MX Master] to move sideways;

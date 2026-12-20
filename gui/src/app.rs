@@ -470,6 +470,16 @@ impl App {
     /// The whole window [also used by the screenshot tests].
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // Escape: no seedling selected. Checked before anything is drawn,
+        // so an Escape that closes a menu or leaves a text field [still
+        // open or focused from the last frame] only does that
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && !egui::Popup::is_any_open(&ctx)
+            && !ctx.text_edit_focused();
+        if let Some(e) = self.exp.as_mut().filter(|e| esc && e.drag.is_none()) {
+            e.seedling = None;
+            e.hover_suggestion = None;
+        }
         egui::Panel::left("sidebar")
             .resizable(true)
             .default_size(300.0)
@@ -818,7 +828,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
                  - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
-                 - Up/down arrow keys: previous/next seedling.\n\
+                 - Up/down arrow keys: previous/next seedling; Esc: none selected.\n\
                  - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
                  - {COMMAND} + scroll, or pinch, to zoom.\n\
                  - Hold Space and drag to move the photo.\n\

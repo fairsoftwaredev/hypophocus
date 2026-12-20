@@ -501,6 +501,14 @@ fn screenshots() {
         h.state_mut().exp.as_mut().unwrap().decide(number, None);
     }
 
+    // 8g. Escape: no seedling selected
+    h.state_mut().exp.as_mut().unwrap().seedling = Some(0);
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().exp.as_ref().unwrap().seedling, None);
+    save(&mut h, &out, "8g_none_selected.png");
+
     // 9. Seedlings and groups: two groups, one left out; colours in the
     // photo
     {
