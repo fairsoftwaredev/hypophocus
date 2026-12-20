@@ -218,6 +218,10 @@ Open for the re-tracing:
   stems; or the user's own corrections where there are some], which
   settings it may change, and whether it only proposes [before / after,
   as on the settings screen] or sets them.
+  - One click back to the defaults [*Restore default settings*], also
+    after settings found this way or set by hand.
+  - Each setting shows its default beside the value used, so a changed
+    one is easy to spot [maybe also a per-setting reset].
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
