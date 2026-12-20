@@ -1,0 +1,16 @@
+HypoPhocus for Windows
+
+1. Unpack the ZIP first: right-click it, choose "Extract All...".
+   [Starting HypoPhocus from inside the ZIP does not work well.]
+
+2. Double-click HypoPhocus.exe. Nothing needs to be installed.
+   The first time, Windows may say "Windows protected your PC", because
+   the program is new and not registered with Microsoft. Click
+   "More info", then "Run anyway".
+
+If your computer is managed by your IT department and Windows does not
+let you start HypoPhocus at all, ask IT to allow it. The program and its
+source code are at https://github.com/fairsoftwaredev/hypophocus
+
+Your experiments are listed in Documents\HypoPhocus. All results of an
+experiment are saved in its photo folder.

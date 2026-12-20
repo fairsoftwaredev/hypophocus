@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>HypoPhocus</string>
+	<key>CFBundleDisplayName</key>
+	<string>HypoPhocus</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.fairsoftwaredev.hypophocus</string>
+	<key>CFBundleExecutable</key>
+	<string>HypoPhocus</string>
+	<key>CFBundleIconFile</key>
+	<string>HypoPhocus</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>VERSION</string>
+	<key>CFBundleVersion</key>
+	<string>VERSION</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License. Based on HypoQuantyl by Julian Bustamante.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>HypoPhocus keeps its list of experiments in Documents/HypoPhocus and reads photo folders you choose.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>HypoPhocus reads the photo folders you choose and saves the results next to them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>HypoPhocus reads the photo folders you choose and saves the results next to them.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>HypoPhocus reads the photo folders you choose and saves the results next to them.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>HypoPhocus reads the photo folders you choose and saves the results next to them.</string>
+</dict>
+</plist>

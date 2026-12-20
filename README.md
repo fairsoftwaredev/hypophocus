@@ -23,10 +23,41 @@ measures:
 
 It is one program, written in Rust: no MATLAB, no Python, no trained models.
 
+## Download
+
+The ready-made app is on the
+[Releases page](https://github.com/fairsoftwaredev/hypophocus/releases):
+under the newest version, *Assets*, take
+
+- **Mac** with Apple silicon [M1 and later]: `HypoPhocus-...-mac-apple-silicon.dmg`
+- **Windows**: `HypoPhocus-...-windows.zip`
+- **Linux** [x86-64]: `HypoPhocus-...-linux.tar.gz`
+
+Nothing needs to be installed. The app is not registered with Apple or
+Microsoft, so the first start needs one extra step [each download has a
+"Read me first.txt"]:
+
+- **Mac:** open the .dmg and drag HypoPhocus into Applications [no
+  permission? any folder of yours works too]. Double-click it; macOS says
+  it cannot check the app: click *Done*. Then System Settings > Privacy &
+  Security, scroll down, *Open Anyway*. [macOS 14 and older: right-click
+  the app, *Open*, *Open*.]
+- **Windows:** right-click the ZIP, *Extract All...*, then double-click
+  `HypoPhocus.exe`. If Windows says "Windows protected your PC": *More
+  info*, *Run anyway*.
+
+On computers managed by an IT department, these steps may need IT to
+allow HypoPhocus.
+
+The downloads are built by GitHub [`.github/workflows/downloads.yml`]
+when a version tag is pushed, e.g. `git tag v0.1.2 && git push origin
+v0.1.2`. That makes a *draft* release; check it and press *Publish*.
+
 ## Building
 
-Once, install Rust from <https://rustup.rs> [on a Mac: the command shown
-there, in Terminal]. Then, in the folder of this repository:
+To build it yourself instead: once, install Rust from
+<https://rustup.rs> [on a Mac: the command shown there, in Terminal].
+Then, in the folder of this repository:
 
 ```bash
 cargo build --release

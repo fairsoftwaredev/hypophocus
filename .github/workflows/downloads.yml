@@ -1,0 +1,133 @@
+# Builds the ready-made app for Mac [Apple silicon], Windows and Linux.
+#
+# - Pushing a version tag [git tag v0.1.2 && git push origin v0.1.2] builds
+#   all three and puts them on a *draft* Release, to be checked and then
+#   published by hand on GitHub [Releases].
+# - "Run workflow" on the Actions page builds them without a Release; the
+#   files are then under the run's Artifacts.
+#
+# The apps are not signed [no Apple or Microsoft certificate], so each
+# download has a "Read me first.txt" on how to open it the first time.
+
+name: Downloads
+
+on:
+  push:
+    tags: ["v*"]
+    # TEMPORARY, to try the builds before this reaches main: remove again
+    branches: ["claude/blissful-pascal-hp1hle"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mac:
+    name: Mac [Apple silicon]
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release --locked -p hypophocus-app
+      - name: App bundle and disk image
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+          APP=HypoPhocus.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/release/hypophocus-app "$APP/Contents/MacOS/HypoPhocus"
+          cp gui/assets/icon.icns "$APP/Contents/Resources/HypoPhocus.icns"
+          sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          plutil -lint "$APP/Contents/Info.plist"
+          # ad-hoc signature [no certificate]: Apple silicon needs at least this
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          mkdir dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          cp "packaging/macos/Read me first.txt" dmg/
+          hdiutil create -volname HypoPhocus -srcfolder dmg -ov -format UDZO \
+            "HypoPhocus-$VERSION-mac-apple-silicon.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: HypoPhocus-*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release --locked -p hypophocus-app
+      - name: ZIP
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+          mkdir HypoPhocus
+          cp target/release/hypophocus-app.exe HypoPhocus/HypoPhocus.exe
+          cp "packaging/windows/Read me first.txt" HypoPhocus/
+          7z a -tzip "HypoPhocus-$VERSION-windows.zip" HypoPhocus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: HypoPhocus-*.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    # the oldest supported runner, so the program also runs on older systems
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release --locked -p hypophocus-app
+      - name: Archive
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+          DIR="HypoPhocus-$VERSION-linux"
+          mkdir "$DIR"
+          cp target/release/hypophocus-app "$DIR/HypoPhocus"
+          cp gui/assets/icon-256.png "$DIR/HypoPhocus.png"
+          cp packaging/linux/README.txt "$DIR/"
+          tar czf "$DIR.tar.gz" "$DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: HypoPhocus-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "Tag $TAG does not match the version in gui/Cargo.toml [$VERSION]"
+            exit 1
+          fi
+          gh release create "$TAG" downloads/* --draft --verify-tag \
+            --title "HypoPhocus $VERSION" --notes-file packaging/release-notes.md
