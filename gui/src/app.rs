@@ -5,7 +5,7 @@ use crate::data::{Cuts, Loader, Textures};
 use crate::experiments::{self, Settings};
 use crate::seedlings::{self, Fields, Level, Picked};
 use crate::viewer::{self, View};
-use hypophocus::plate::cuts::{Correction, Corrections, End, CORRECTIONS, CUTS};
+use hypophocus::plate::cuts::{Correction, Corrections, Decision, End, CORRECTIONS, CUTS};
 use hypophocus::plate::{list_frames, PlateConfig};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -22,6 +22,21 @@ pub struct App {
     confirm_clear_all: bool,
     /// Height of the analysis at the bottom of the sidebar [last frame]
     analysis_height: f32,
+}
+
+/// Where a suggested line stands [the guided search found no stem in that
+/// photo, see hypophocus::plate::guided], with the decisions made since
+/// the last run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suggestion {
+    /// Not decided yet: left out of the analysis
+    Open,
+    /// Accepted: counted
+    Accepted,
+    /// A cut point corrected: counted
+    Fixed,
+    /// The seedling is not in this photo: no data point there
+    Ignored,
 }
 
 /// Messages from the analysis thread.
@@ -275,6 +290,78 @@ impl Experiment {
         {
             self.save_corrections();
         }
+    }
+
+    /// The suggested line of seedling `si` [index into the cuts] in photo
+    /// `frame`, if it has one there.
+    pub fn suggestion(&self, si: usize, frame: usize) -> Option<Suggestion> {
+        let s = self.cuts.as_ref()?.seedlings.get(si)?;
+        s.frames.get(frame)?.as_ref()?.suggestion.as_ref()?;
+        let image = self
+            .frames
+            .get(frame)?
+            .file_stem()?
+            .to_string_lossy()
+            .into_owned();
+        Some(match self.corrections.decision(&image, s.number) {
+            Some(Decision::Accept) => Suggestion::Accepted,
+            Some(Decision::Ignore) => Suggestion::Ignored,
+            None if self.corrections.corrected(&image, s.number) => Suggestion::Fixed,
+            None => Suggestion::Open,
+        })
+    }
+
+    /// The suggested lines not decided yet [seedling index, frame], by
+    /// seedling number and frame.
+    pub fn open_suggestions(&self) -> Vec<(usize, usize)> {
+        let Some(cuts) = &self.cuts else {
+            return Vec::new();
+        };
+        let mut out: Vec<(usize, usize, usize)> = cuts
+            .seedlings
+            .iter()
+            .enumerate()
+            .flat_map(|(si, s)| (0..s.frames.len()).map(move |f| (s.number, si, f)))
+            .filter(|&(_, si, f)| self.suggestion(si, f) == Some(Suggestion::Open))
+            .collect();
+        out.sort_unstable();
+        out.into_iter().map(|(_, si, f)| (si, f)).collect()
+    }
+
+    /// Whether any line of the run is a suggested one [decided or not].
+    pub fn has_suggestions(&self) -> bool {
+        self.cuts.as_ref().is_some_and(|c| {
+            c.seedlings
+                .iter()
+                .any(|s| s.frames.iter().flatten().any(|f| f.suggestion.is_some()))
+        })
+    }
+
+    /// Decide about [None: take back the decision on] the suggested line
+    /// of a seedling in the shown photo.
+    pub fn decide(&mut self, seedling_number: usize, decision: Option<Decision>) {
+        let Some(image) = self.image_name() else {
+            return;
+        };
+        self.corrections.decide(&image, seedling_number, decision);
+        self.save_corrections();
+    }
+
+    /// Show the next suggested line not decided yet, after the shown one
+    /// [by seedling number and photo].
+    pub fn next_suggestion(&mut self) {
+        let open = self.open_suggestions();
+        if open.is_empty() {
+            return;
+        }
+        let number = |si: usize| self.cuts.as_ref().map_or(0, |c| c.seedlings[si].number);
+        let here = self.seedling.map(|si| (number(si), self.frame));
+        let next = open
+            .iter()
+            .copied()
+            .find(|&(si, f)| here.is_none_or(|h| (number(si), f) > h))
+            .unwrap_or(open[0]);
+        viewer::show_line(self, next.0, next.1);
     }
 
     pub fn correction_at(&self, seedling_number: usize, end: End) -> Option<[f32; 2]> {
@@ -619,6 +706,49 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     ui.separator();
     seedling_panel(ui, e);
 
+    // Suggested lines [the guided search found no stem in these photos]
+    if e.has_suggestions() {
+        ui.add_space(8.0);
+        ui.separator();
+        let open = e.open_suggestions();
+        if open.is_empty() {
+            ui.label(egui::RichText::new("Suggested lines: all checked").strong());
+        } else {
+            ui.label(
+                egui::RichText::new(format!("Suggested lines to check: {}", open.len()))
+                    .strong()
+                    .color(viewer::SUGGESTED),
+            );
+            ui.small(
+                "Not detected in these photos; left out of the analysis until you accept or fix them.",
+            );
+            let hpf = e.settings.hours_per_frame;
+            let mut go = None;
+            egui::ScrollArea::vertical()
+                .max_height(150.0)
+                .id_salt("suggested lines")
+                .show(ui, |ui| {
+                    for &(si, f) in &open {
+                        let number = e.cuts.as_ref().map_or(0, |c| c.seedlings[si].number);
+                        let here = e.seedling == Some(si) && e.frame == f;
+                        let text = format!(
+                            "Seedling {number}, hour {}",
+                            hypophocus::plot::label(f as f64 * hpf)
+                        );
+                        if ui.selectable_label(here, text).clicked() {
+                            go = Some((si, f));
+                        }
+                    }
+                });
+            if let Some((si, f)) = go {
+                viewer::show_line(e, si, f);
+            }
+            if ui.button("Next suggestion (N)").clicked() {
+                e.next_suggestion();
+            }
+        }
+    }
+
     // Corrections
     if e.cuts.is_some() {
         ui.add_space(8.0);
@@ -678,8 +808,8 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
             ui.small(format!(
                 "- Drag a dot to where the hypocotyl really starts or ends. While dragging, a magnifier beside the pointer shows the spot, with a crosshair on the dot.\n\
                  - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
-                 - White: found automatically. Cyan: corrected by you.\n\
-                 - Dark grey: no cut point found [the cotyledons or the root-shoot junction were not recognised], the line just ends there. Drag it to set one.\n\
+                 - Dashed orange line: a suggested line, where the seedling was not detected. Accept it, ignore it [no data point for that seedling and hour], or drag a dot to fix it. N: next suggestion.\n\
+                 - White: set automatically [also where the line just ends, because the cotyledons or the root-shoot junction were not recognised]. Cyan: corrected by you.\n\
                  - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
                  - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\

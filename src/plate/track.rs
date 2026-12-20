@@ -55,9 +55,10 @@ pub fn cut_at_junctions(
             .frames
             .iter()
             .flatten()
+            .filter(|d| !uncounted(d))
             .filter_map(|d| d.junction.map(|j| d.path[j]))
             .collect();
-        let med = if auto && seen.len() >= 3.max(t.found() / 4) {
+        let med = if auto && seen.len() >= 3.max(t.counted() / 4) {
             Some([
                 nanmedian(&seen.iter().map(|q| q[0]).collect::<Vec<_>>()),
                 nanmedian(&seen.iter().map(|q| q[1]).collect::<Vec<_>>()),
@@ -132,14 +133,14 @@ pub fn cut_at_cotyledons(
             .frames
             .iter()
             .map(|d| {
-                d.as_ref().and_then(|d| {
+                d.as_ref().filter(|d| !uncounted(d)).and_then(|d| {
                     d.cotyledons
                         .map(|k| arc_len(&d.path[k.min(d.path.len() - 1)..]))
                 })
             })
             .collect();
         let all: Vec<f64> = seen.iter().flatten().copied().collect();
-        let enough = auto && all.len() >= 3.max(t.found() / 3);
+        let enough = auto && all.len() >= 3.max(t.counted() / 3);
         let overall = if enough { nanmedian(&all) } else { f64::NAN };
         let nf = t.frames.len();
         for (f, slot) in t.frames.iter_mut().enumerate() {
@@ -215,9 +216,20 @@ pub fn cut_at_cotyledons(
     }
 }
 
+/// A suggested line that does not count [open or ignored, see guided.rs]:
+/// it is cut like the others, but plays no part in where the others are cut.
+fn uncounted(d: &Detection) -> bool {
+    d.suggestion.is_some_and(|s| !s.counts())
+}
+
 impl Track {
     pub fn found(&self) -> usize {
         self.frames.iter().filter(|f| f.is_some()).count()
+    }
+
+    /// Frames with a line that counts [not an open or ignored suggestion].
+    fn counted(&self) -> usize {
+        self.frames.iter().flatten().filter(|d| !uncounted(d)).count()
     }
 
     fn last(&self) -> &Detection {
@@ -463,6 +475,7 @@ mod tests {
             bottom_cut: None,
             reject: String::new(),
             guided: false,
+            suggestion: None,
         };
         Track {
             number: 1,

@@ -172,6 +172,17 @@ Open for the re-tracing:
     0, 2 and 3, 40 in hour 16: only the upper or lower part of the stem],
     with the same search; the automatic cut copies the short length to
     the photos around them [51 in hour 1].
+  - Suggested lines done: where the guided search finds nothing [29 in
+    hour 15, 52 in hour 5 in Sarah's series], the neighbouring photo's
+    line is placed where it fits best, drawn dashed orange [`29 ?`] and
+    left out of the analysis until the user accepts it, fixes a dot
+    [then it counts too] or ignores it [no data point; reversible with
+    *Use it again*]. The sidebar lists the open ones with seedling and
+    hour, *Next suggestion* [N] jumps to the next. Decisions go into
+    `suggestions` in cut_corrections.json.
+  - Cut points: dark grey dots [line ends with no cut point found] merged
+    into white: white is set automatically, cyan is the user's [white
+    dots needed correcting about as often].
   - What the search cannot find, the user draws, starting from the
     neighbouring photo's line.
 - **Seedlings never found** [e.g. the long faint one right of 41 in
@@ -190,8 +201,8 @@ Open for the re-tracing:
 
 - **Clean up the colours and marks** of the lines and cut points
   [overview, timelapse, app]: by now red / orange / brown / grey for the
-  use, group colours in the app, dashed for not found, white / cyan dots,
-  cyan rings and dark grey dots for cut points. Fewer, clearer marks and one legend shared by all of them.
+  use, group colours in the app, dashed for not found, dashed orange
+  for suggested lines, white / cyan dots and cyan rings for cut points. Fewer, clearer marks and one legend shared by all of them.
 
 - **Settings screen in the app** instead of editing plate.toml: each
   adjustable setting with an example picture of its effect [before and

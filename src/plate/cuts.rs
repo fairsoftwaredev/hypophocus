@@ -59,12 +59,34 @@ pub struct Correction {
     pub y: f64,
 }
 
+/// What the user decided about a suggested line [super::guided].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    /// Count it in the analysis as it is
+    Accept,
+    /// The seedling is not in this photo: no data point for it here
+    Ignore,
+}
+
+/// A decision about the suggested line of a seedling in a photo.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Suggestion {
+    /// Image name without its extension, e.g. DSC_0079
+    pub image: String,
+    pub seedling: usize,
+    pub decision: Decision,
+}
+
 /// The contents of `cut_corrections.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Corrections {
     pub version: u32,
     pub corrections: Vec<Correction>,
+    /// Decisions about suggested lines [written only when there are any]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
 }
 
 impl Default for Corrections {
@@ -72,6 +94,7 @@ impl Default for Corrections {
         Corrections {
             version: 1,
             corrections: Vec::new(),
+            suggestions: Vec::new(),
         }
     }
 }
@@ -124,7 +147,8 @@ impl Corrections {
     }
 
     /// Remove the corrections that match every filter given [none given:
-    /// all of them]; returns how many were removed.
+    /// all of them], and, without a `cut` filter, the decisions about
+    /// suggested lines that match; returns how many were removed.
     pub fn remove(
         &mut self,
         image: Option<&str>,
@@ -132,14 +156,50 @@ impl Corrections {
         cut: Option<End>,
     ) -> usize {
         let image = image.map(image_name);
-        let before = self.corrections.len();
+        let before = self.corrections.len() + self.suggestions.len();
         self.corrections.retain(|c| {
             let hit = image.as_ref().map_or(true, |i| *i == c.image)
                 && seedling.map_or(true, |s| s == c.seedling)
                 && cut.map_or(true, |e| e == c.cut);
             !hit
         });
-        before - self.corrections.len()
+        if cut.is_none() {
+            self.suggestions.retain(|c| {
+                let hit = image.as_ref().map_or(true, |i| *i == c.image)
+                    && seedling.map_or(true, |s| s == c.seedling);
+                !hit
+            });
+        }
+        before - self.corrections.len() - self.suggestions.len()
+    }
+
+    /// Set [or with None, take back] the decision about the suggested line
+    /// of a seedling in an image.
+    pub fn decide(&mut self, image: &str, seedling: usize, decision: Option<Decision>) {
+        self.suggestions
+            .retain(|c| !(c.image == image && c.seedling == seedling));
+        if let Some(decision) = decision {
+            self.suggestions.push(Suggestion {
+                image: image.to_string(),
+                seedling,
+                decision,
+            });
+        }
+    }
+
+    /// The decision about the suggested line of a seedling in an image.
+    pub fn decision(&self, image: &str, seedling: usize) -> Option<Decision> {
+        self.suggestions
+            .iter()
+            .find(|c| c.image == image && c.seedling == seedling)
+            .map(|c| c.decision)
+    }
+
+    /// Whether a cut point of the seedling was corrected in the image.
+    pub fn corrected(&self, image: &str, seedling: usize) -> bool {
+        self.corrections
+            .iter()
+            .any(|c| c.image == image && c.seedling == seedling)
     }
 
     /// The point set for this image, seedling and end [row, col].
@@ -868,6 +928,7 @@ mod tests {
             bottom_cut: None,
             reject: String::new(),
             guided: false,
+            suggestion: None,
         };
         assert!(retrace(&g, &mut d, [50.0, 45.0], End::Top));
         // starts at the point, runs along the row, then down the column
@@ -894,5 +955,28 @@ mod tests {
             r#"{"version":1,"corrections":[{"image":"DSC_0079","seedling":14,"cut":"top","x":1234.5,"y":1.0}]}"#
         );
         assert_eq!(serde_json::from_str::<Corrections>(&s).unwrap(), k);
+    }
+
+    #[test]
+    fn decisions_about_suggested_lines() {
+        let mut k = Corrections::default();
+        k.decide("DSC_0071", 29, Some(Decision::Ignore));
+        k.decide("DSC_0061", 52, Some(Decision::Accept));
+        k.decide("DSC_0071", 29, Some(Decision::Accept)); // replaces
+        assert_eq!(k.decision("DSC_0071", 29), Some(Decision::Accept));
+        assert_eq!(k.suggestions.len(), 2);
+        let s = serde_json::to_string(&k).unwrap();
+        assert!(
+            s.contains(r#"{"image":"DSC_0061","seedling":52,"decision":"accept"}"#),
+            "{s}"
+        );
+        assert_eq!(serde_json::from_str::<Corrections>(&s).unwrap(), k);
+        // taken back
+        k.decide("DSC_0071", 29, None);
+        assert_eq!(k.decision("DSC_0071", 29), None);
+        // a cut filter keeps the decisions, a whole seedling drops them
+        assert_eq!(k.remove(None, Some(52), Some(End::Top)), 0);
+        assert_eq!(k.remove(None, Some(52), None), 1);
+        assert!(k.suggestions.is_empty());
     }
 }

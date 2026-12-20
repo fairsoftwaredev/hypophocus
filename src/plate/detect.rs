@@ -49,6 +49,9 @@ pub struct Detection {
     /// Found by the guided search [along the seedling's line in a
     /// neighbouring photo, see guided.rs], not by the detection
     pub guided: bool,
+    /// A suggested line [the guided search could not confirm the seedling
+    /// in this photo] and what became of it; None for every other line
+    pub suggestion: Option<super::guided::State>,
 }
 
 /// A point where a midline was cut [row, col full-size pixels].
@@ -661,6 +664,7 @@ pub(crate) fn measure(
         bottom_cut: None,
         reject: String::new(),
         guided: false,
+        suggestion: None,
     }
 }
 

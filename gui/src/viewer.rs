@@ -1,7 +1,8 @@
 //! The photo in the middle: zoom, pan, arrow keys, the midlines and the
 //! cut points, which can be dragged.
 
-use crate::app::Experiment;
+use crate::app::{Experiment, Suggestion};
+use hypophocus::plate::cuts::Decision;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use hypophocus::plate::cuts::End;
 
@@ -29,6 +30,8 @@ const RED: Color32 = Color32::from_rgb(235, 40, 40);
 const CYAN: Color32 = Color32::from_rgb(0, 220, 255);
 const YELLOW: Color32 = Color32::from_rgb(255, 230, 0);
 const GREY: Color32 = Color32::from_rgba_premultiplied(150, 150, 150, 150);
+/// A suggested line not decided yet
+pub const SUGGESTED: Color32 = Color32::from_rgb(255, 170, 60);
 /// How near the pointer must be to grab a cut point [screen points]
 const GRAB: f32 = 10.0;
 
@@ -89,6 +92,21 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                         egui::RichText::new("(not found in this photo)")
                             .color(Color32::from_gray(160)),
                     );
+                }
+                match e.suggestion(i, e.frame) {
+                    Some(Suggestion::Open) => {
+                        ui.label(
+                            egui::RichText::new("(suggested line: not counted yet)")
+                                .color(SUGGESTED),
+                        );
+                    }
+                    Some(Suggestion::Ignored) => {
+                        ui.label(
+                            egui::RichText::new("(suggested line: ignored)")
+                                .color(Color32::from_gray(160)),
+                        );
+                    }
+                    _ => {}
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -179,7 +197,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             let Some(Some(fc)) = s.frames.get(e.frame) else {
                 continue;
             };
-            if fc.uncut.len() < 2 {
+            if fc.uncut.len() < 2 || e.suggestion(si, e.frame) == Some(Suggestion::Ignored) {
                 continue;
             }
             for end in [End::Top, End::Bottom] {
@@ -298,6 +316,8 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         return;
     };
     let width = (v.zoom * 3.0).clamp(2.0, 4.0);
+    // The selected seedling's suggested line: its state and where its top is
+    let mut popup: Option<(usize, Suggestion, Pos2)> = None;
     for (si, s) in cuts.seedlings.iter().enumerate() {
         let Some(Some(fc)) = s.frames.get(e.frame) else {
             continue;
@@ -314,7 +334,30 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             continue;
         }
         let selected = e.seedling == Some(si);
-        // The whole line thin, the part analysed red
+        let suggestion = e.suggestion(si, e.frame);
+        if let Some(st) = suggestion.filter(|_| selected) {
+            popup = Some((s.number, st, pts[pts.len() - 1]));
+        }
+        if suggestion == Some(Suggestion::Ignored) {
+            // Ignored: a faint dashed line, no cut points
+            painter.extend(egui::Shape::dashed_line(
+                &pts,
+                Stroke::new(if selected { 2.0 } else { 1.0 }, Color32::from_gray(140)),
+                6.0,
+                6.0,
+            ));
+            painter.text(
+                pts[pts.len() - 1] + Vec2::new(6.0, -8.0),
+                egui::Align2::LEFT_BOTTOM,
+                s.number.to_string(),
+                egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
+                Color32::from_gray(140),
+            );
+            continue;
+        }
+        let open = suggestion == Some(Suggestion::Open);
+        // The whole line thin, the part analysed red [a suggested line not
+        // decided yet: dashed]
         painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, GREY)));
         let pos = |end: End| -> [f32; 2] {
             if let Some(d) = e.drag.filter(|d| d.seedling == si && d.end == end) {
@@ -343,17 +386,30 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 crate::seedlings::Kind::Plain => RED,
                 crate::seedlings::Kind::LeftOut => Color32::from_gray(150),
             };
-            painter.add(egui::Shape::line(
-                pts[b..=t].to_vec(),
-                Stroke::new(w, colour),
-            ));
+            if open {
+                painter.extend(egui::Shape::dashed_line(
+                    &pts[b..=t],
+                    Stroke::new(w, SUGGESTED),
+                    8.0,
+                    6.0,
+                ));
+            } else {
+                painter.add(egui::Shape::line(
+                    pts[b..=t].to_vec(),
+                    Stroke::new(w, colour),
+                ));
+            }
         }
         // Number above the top
         let top = pts[pts.len() - 1];
         painter.text(
             top + Vec2::new(6.0, -8.0),
             egui::Align2::LEFT_BOTTOM,
-            s.number.to_string(),
+            if open {
+                format!("{} ?", s.number)
+            } else {
+                s.number.to_string()
+            },
             egui::FontId::proportional(if selected { 22.0 } else { 15.0 }),
             YELLOW,
         );
@@ -389,19 +445,21 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                     Color32::from_black_alpha(170),
                     Stroke::new(2.5, CYAN),
                 );
-            } else if cut.is_some() {
+            } else if open {
+                // On a suggested line not decided yet: hollow
+                painter.circle(
+                    at,
+                    if hot { 8.0 } else { 6.0 },
+                    Color32::from_black_alpha(170),
+                    Stroke::new(2.5, SUGGESTED),
+                );
+            } else {
+                // Automatic: a cut point found, or where the line just ends
                 painter.circle(
                     at,
                     if hot { 7.0 } else { 5.0 },
                     Color32::WHITE,
                     Stroke::new(1.5, Color32::BLACK),
-                );
-            } else {
-                painter.circle(
-                    at,
-                    if hot { 6.0 } else { 4.0 },
-                    Color32::from_gray(60),
-                    Stroke::new(1.5, Color32::from_gray(200)),
                 );
             }
         }
@@ -433,8 +491,93 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     } else if hovered.is_some() || (space && resp.hovered()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
+    // The selected seedling's suggested line: what it is, and the choices
+    if let Some((number, st, top)) = popup.filter(|_| e.drag.is_none()) {
+        if let Some(c) = suggestion_popup(ui, e, rect, number, st, top) {
+            e.decide(number, c);
+        }
+    }
     // Last, so that a new photo or seedling is drawn whole in the next frame
     keys(ui, e, rect);
+}
+
+/// The box beside a suggested line [`top`: its apex on the screen]: what
+/// it is and what can be done with it. Returns a decision clicked [None
+/// inside: take back the decision].
+fn suggestion_popup(
+    ui: &egui::Ui,
+    e: &Experiment,
+    rect: Rect,
+    number: usize,
+    st: Suggestion,
+    top: Pos2,
+) -> Option<Option<Decision>> {
+    const W: f32 = 330.0;
+    let hour = hypophocus::plot::label(e.hours());
+    let anchor = top + Vec2::new(40.0, -10.0);
+    let pos = Pos2::new(
+        anchor.x.min(rect.right() - W - 30.0).max(rect.left() + 10.0),
+        anchor.y.min(rect.bottom() - 190.0).max(rect.top() + 10.0),
+    );
+    let mut choice = None;
+    egui::Area::new(egui::Id::NULL.with("suggestion popup"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style())
+                .stroke(Stroke::new(1.5, SUGGESTED))
+                .show(ui, |ui| {
+                    ui.set_width(W);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Suggested line - seedling {number}, hour {hour}"
+                        ))
+                        .strong()
+                        .color(Color32::WHITE),
+                    );
+                    let no_point =
+                        format!("no data point for seedling {number} at hour {hour} in the analysis.");
+                    match st {
+                        Suggestion::Open => {
+                            ui.small(
+                                "Not detected in this photo: its line from a neighbouring photo, moved to where it fits best. Not counted yet.",
+                            );
+                            ui.horizontal(|ui| {
+                                let accept = egui::Button::new(
+                                    egui::RichText::new("Accept").color(Color32::WHITE),
+                                )
+                                .fill(Color32::from_rgb(0, 105, 160));
+                                if ui.add(accept).clicked() {
+                                    choice = Some(Some(Decision::Accept));
+                                }
+                                if ui.button("Ignore").clicked() {
+                                    choice = Some(Some(Decision::Ignore));
+                                }
+                            });
+                            ui.small("Line almost right? Drag a dot to fix it.");
+                            ui.small(format!("Seedling not in this photo? Ignore: {no_point}"));
+                        }
+                        Suggestion::Accepted => {
+                            ui.small("Accepted: counted in the analysis.");
+                            if ui.button("Undo").clicked() {
+                                choice = Some(None);
+                            }
+                        }
+                        Suggestion::Fixed => {
+                            ui.small(
+                                "Corrected by you: counted in the analysis. Right-click a cyan dot to undo its correction.",
+                            );
+                        }
+                        Suggestion::Ignored => {
+                            ui.small(format!("Ignored: {no_point}"));
+                            if ui.button("Use it again").clicked() {
+                                choice = Some(None);
+                            }
+                        }
+                    }
+                });
+        });
+    choice
 }
 
 /// Size of the magnifier [screen points] and how far from the pointer.
@@ -550,16 +693,21 @@ fn keys(ui: &egui::Ui, e: &mut Experiment, rect: Rect) {
     if ui.ctx().text_edit_focused() || e.drag.is_some() {
         return;
     }
-    let (l, r, u, d) = ui.input(|i| {
+    let (l, r, u, d, next) = ui.input(|i| {
         (
             i.key_pressed(egui::Key::ArrowLeft),
             i.key_pressed(egui::Key::ArrowRight),
             i.key_pressed(egui::Key::ArrowUp),
             i.key_pressed(egui::Key::ArrowDown),
+            i.key_pressed(egui::Key::N),
         )
     });
-    if l || r || u || d {
+    if l || r || u || d || next {
         ui.ctx().request_repaint();
+    }
+    if next {
+        e.next_suggestion();
+        return;
     }
     let n = e.frames.len();
     if l && e.frame > 0 {
@@ -586,23 +734,48 @@ fn keys(ui: &egui::Ui, e: &mut Experiment, rect: Rect) {
     let s = &cuts.seedlings[next];
     let found = (0..n).filter(|&f| s.frames.get(f).is_some_and(|x| x.is_some()));
     if let Some(f) = found.min_by_key(|&f| f.abs_diff(e.frame)) {
-        let pts = &s.frames[f].as_ref().unwrap().uncut;
-        if let (Some(v), false) = (&mut e.view, pts.is_empty()) {
-            // The whole seedling when it fits, else its top [base to apex:
-            // the apex is the last point] a quarter down from the top
-            let b = Rect::from_points(
-                &pts.iter()
-                    .map(|p| Pos2::new(p[0], p[1]))
-                    .collect::<Vec<_>>(),
-            );
-            let seen = rect.size() / v.zoom;
-            v.center = if b.width() <= seen.x * 0.9 && b.height() <= seen.y * 0.9 {
-                b.center()
-            } else {
-                let top = pts[pts.len() - 1];
-                Pos2::new(top[0], top[1] + seen.y * 0.25)
-            };
-        }
+        centre(e, next, f, rect);
+    }
+}
+
+/// Centre the view on the line of seedling `si` [index into the cuts] in
+/// photo `f`: the whole line when it fits, else its top [base to apex: the
+/// apex is the last point] a quarter down from the top.
+fn centre(e: &mut Experiment, si: usize, f: usize, rect: Rect) {
+    let Some(pts) = e
+        .cuts
+        .as_ref()
+        .and_then(|c| c.seedlings.get(si)?.frames.get(f)?.as_ref())
+        .map(|fc| fc.uncut.clone())
+    else {
+        return;
+    };
+    if let (Some(v), false) = (&mut e.view, pts.is_empty()) {
+        let b = Rect::from_points(
+            &pts.iter()
+                .map(|p| Pos2::new(p[0], p[1]))
+                .collect::<Vec<_>>(),
+        );
+        let seen = rect.size() / v.zoom;
+        v.center = if b.width() <= seen.x * 0.9 && b.height() <= seen.y * 0.9 {
+            b.center()
+        } else {
+            let top = pts[pts.len() - 1];
+            Pos2::new(top[0], top[1] + seen.y * 0.25)
+        };
+    }
+}
+
+/// Show seedling `si` [index into the cuts] in photo `f`, centred, close
+/// enough to see its line [e.g. a suggested line from the list].
+pub fn show_line(e: &mut Experiment, si: usize, f: usize) {
+    e.seedling = Some(si);
+    e.frame = f;
+    if let Some(v) = &mut e.view {
+        v.zoom = v.zoom.max(1.0);
+    }
+    if let Some(rect) = e.last_canvas {
+        centre(e, si, f, rect);
     }
 }
 

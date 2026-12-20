@@ -6,7 +6,7 @@
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
-use hypophocus_app::app::App;
+use hypophocus_app::app::{App, Suggestion};
 use hypophocus_app::experiments;
 use hypophocus_app::viewer::View;
 use hypophocus::plate::cuts::End;
@@ -417,6 +417,37 @@ fn screenshots() {
         h.key_press(egui::Key::ArrowLeft);
         wait_photo(&mut h);
         save(&mut h, &out, "8b_carried_ring_photo_before.png");
+    }
+
+    // 8c. A suggested line [the guided search found no stem], if the
+    // results have one: the first one open; ignored, used again, accepted
+    let open = h.state().exp.as_ref().unwrap().open_suggestions();
+    if let Some(&(si, f)) = open.first() {
+        {
+            let e = h.state_mut().exp.as_mut().unwrap();
+            e.view = Some(View {
+                zoom: 2.0,
+                center: egui::pos2(0.0, 0.0),
+            });
+            hypophocus_app::viewer::show_line(e, si, f);
+        }
+        wait_photo(&mut h);
+        save(&mut h, &out, "8c_suggested_line.png");
+        let number = h.state().exp.as_ref().unwrap().cuts.as_ref().unwrap().seedlings[si].number;
+        let state = |h: &Harness<'static, App>| h.state().exp.as_ref().unwrap().suggestion(si, f);
+        h.get_by_label("Ignore").click();
+        h.run_steps(3);
+        assert_eq!(state(&h), Some(Suggestion::Ignored));
+        save(&mut h, &out, "8d_suggestion_ignored.png");
+        h.get_by_label("Use it again").click();
+        h.run_steps(3);
+        assert_eq!(state(&h), Some(Suggestion::Open));
+        h.get_by_label("Accept").click();
+        h.run_steps(3);
+        assert_eq!(state(&h), Some(Suggestion::Accepted));
+        save(&mut h, &out, "8e_suggestion_accepted.png");
+        println!("suggested line of seedling {number} in photo {f}: ignored, used again, accepted");
+        h.state_mut().exp.as_mut().unwrap().decide(number, None);
     }
 
     // 9. Seedlings and groups: two groups, one left out; colours in the

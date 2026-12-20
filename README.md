@@ -114,9 +114,9 @@ or type the path in Terminal].
    below it opens the results folder.
 4. **Correct the cut points**: drag a dot to where the hypocotyl really
    starts [root-shoot junction] or ends [below the cotyledons]. White dots
-   were found automatically, cyan ones are yours; a dark grey dot is a
-   line end where no cut point was found [the cotyledons or the
-   root-shoot junction were not recognised]. Right-click a cyan dot
+   were set automatically [also where the line just ends, because the
+   cotyledons or the root-shoot junction were not recognised], cyan ones
+   are yours. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
    - ← → previous/next photo, at the same zoom and image area;
    - ↑ ↓ previous/next seedling;
@@ -129,6 +129,15 @@ or type the path in Terminal].
    - while a dot is dragged, a magnifier beside the pointer shows the
      spot with a crosshair; zoomed in, a small map of the whole photo in
      the bottom right corner marks the part shown.
+   - **Suggested lines** [dashed orange, numbered like `29 ?`]: where a
+     seedling was not found in a photo, not even by the guided search,
+     its line from a neighbouring photo is placed where it fits best.
+     It is left out of the analysis until you check it: *Accept* it,
+     drag a dot to fix it [then it counts too], or *Ignore* it [no data
+     point for that seedling and hour; it stays as a faint grey dashed
+     line, and *Use it again* brings it back]. *Undo* takes an accepted
+     one back. The sidebar lists the open ones [seedling and hour];
+     *Next suggestion* or the N key jumps to the next one.
 
    Corrections are saved in `configuration/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
@@ -187,6 +196,8 @@ ruler in the photos [the test series has none; 30 is an estimate].
    again along its line in the neighbouring photo
    [`tracking.guided_search`]; a line found so is drawn and analysed like
    any other [`guided` in cuts.json, `frames_guided` in seedlings.csv].
+   Where even that finds nothing, the app suggests a line to check [see
+   *Suggested lines* above; `suggestion` in cuts.json].
 2. Then pick seedlings by number and run again:
    - `select = [3, 4, 5, 7, 15, 45]`: only these;
    - `exclude = [12, 30]`: all but these;
@@ -267,6 +278,10 @@ the app, or by hand]:
   wrong way.
 - A point more than 5 mm from that seedling's midline is ignored with a
   warning [e.g. when changed settings have renumbered the seedlings].
+- `suggestions` holds what you decided about suggested lines, e.g.
+  `{ "image": "DSC_0071", "seedling": 29, "decision": "accept" }` [or
+  `"ignore"`]. A suggested line with a corrected point counts without
+  one. `clear-cuts` without `--cut` deletes these decisions too.
 - `hypophocus run` only reads the file and never overwrites it.
 - To delete corrections:
 

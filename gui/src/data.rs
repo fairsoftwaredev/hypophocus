@@ -26,6 +26,9 @@ pub struct FrameCuts {
     pub bottom: Option<Cut>,
     /// The midline before cutting [x, y; base to apex]
     pub uncut: Vec<[f32; 2]>,
+    /// A suggested line [the guided search found no stem here]: its state
+    /// at the last run, "open", "accepted", "fixed" or "ignored"
+    pub suggestion: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +80,10 @@ impl Cuts {
                         Some(FrameCuts {
                             top: f.get("top").and_then(cut),
                             bottom: f.get("bottom").and_then(cut),
+                            suggestion: f
+                                .get("suggestion")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
                             uncut: f
                                 .get("uncut")
                                 .and_then(Value::as_array)

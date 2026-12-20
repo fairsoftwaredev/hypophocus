@@ -34,6 +34,13 @@
 //! stem can't be seen stays a gap. Lines found this way are drawn and
 //! analysed like detected ones; [`Detection::guided`] only records it
 //! [cuts.json, seedlings.csv].
+//!
+//! Where the search can't confirm the seedling, [`suggest`] places a
+//! suggested line instead: the line from the neighbouring photo, moved to
+//! where it fits best. It counts in the analysis only once the user
+//! accepts it or corrects one of its cut points; the user can also ignore
+//! it [no data point for that seedling and photo]. The decisions are kept
+//! with the cut corrections [cuts::Decision].
 
 use rayon::prelude::*;
 
@@ -43,6 +50,36 @@ use super::detect::{
 use super::filters::{destripe, nanmedian, Gray};
 use super::track::{one_way, path_distance, Track};
 use super::PlateParams;
+
+/// What became of a suggested line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Not decided yet: left out of the analysis
+    Open,
+    /// Accepted by the user: counted
+    Accepted,
+    /// A cut point corrected by the user: counted
+    Fixed,
+    /// The seedling is not in this photo [the user]: left out
+    Ignored,
+}
+
+impl State {
+    /// Whether the line counts in the analysis.
+    pub fn counts(self) -> bool {
+        matches!(self, State::Accepted | State::Fixed)
+    }
+
+    /// The name used in cuts.json.
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Open => "open",
+            State::Accepted => "accepted",
+            State::Fixed => "fixed",
+            State::Ignored => "ignored",
+        }
+    }
+}
 
 /// Least contrast of a point on a line found by the guided search, as a
 /// fraction of the seedling's contrast expected in that photo.
@@ -60,8 +97,10 @@ const SIDE: f64 = 10.0;
 
 /// The shift [rows, cols] within `max_shift` that puts `path` best on a
 /// bright line in `g`: the largest mean of the brightness on the line
-/// minus beside it.
-fn best_shift(g: &Gray, path: &[[f64; 2]], max_shift: f64) -> [f64; 2] {
+/// minus beside it. Also whether that one stands out clearly from the
+/// other shifts [more than 4 robust spreads above their median]: where no
+/// stem is seen, the best shift is chance.
+fn best_shift(g: &Gray, path: &[[f64; 2]], max_shift: f64) -> ([f64; 2], bool) {
     let t = tangents(path);
     let pts: Vec<([f64; 2], [f64; 2])> = path
         .iter()
@@ -82,9 +121,11 @@ fn best_shift(g: &Gray, path: &[[f64; 2]], max_shift: f64) -> [f64; 2] {
     };
     let m = max_shift.max(0.0).floor() as i64;
     let mut best = ([0.0, 0.0], f64::NEG_INFINITY);
-    let look = |s: [f64; 2], best: &mut ([f64; 2], f64)| {
+    let mut all = Vec::new();
+    let look = |s: [f64; 2], best: &mut ([f64; 2], f64), all: &mut Vec<f64>| {
         if s[0].hypot(s[1]) <= max_shift {
             let v = score(s);
+            all.push(v);
             if v > best.1 {
                 *best = (s, v);
             }
@@ -92,16 +133,19 @@ fn best_shift(g: &Gray, path: &[[f64; 2]], max_shift: f64) -> [f64; 2] {
     };
     for dy in (-m..=m).step_by(2) {
         for dx in (-m..=m).step_by(2) {
-            look([dy as f64, dx as f64], &mut best);
+            look([dy as f64, dx as f64], &mut best, &mut all);
         }
     }
+    let med = nanmedian(&all);
+    let mad = 1.4826 * nanmedian(&all.iter().map(|v| (v - med).abs()).collect::<Vec<_>>());
+    let clear = best.1 > med + 4.0 * mad;
     let c = best.0;
     for dy in -1..=1 {
         for dx in -1..=1 {
-            look([c[0] + dy as f64, c[1] + dx as f64], &mut best);
+            look([c[0] + dy as f64, c[1] + dx as f64], &mut best, &mut Vec::new());
         }
     }
-    best.0
+    (best.0, clear)
 }
 
 /// `path` [apex first] lengthened at the apex by `len` pixels, straight on
@@ -165,7 +209,7 @@ pub fn search(
     start = lengthen(&start, more, ppm);
     start.reverse();
     let start = lengthen(&start, GROWTH_MM * ppm, ppm);
-    let s = best_shift(g, &start, max_shift);
+    let (s, _) = best_shift(g, &start, max_shift);
     let moved: Vec<[f64; 2]> = start.iter().map(|q| [q[0] + s[0], q[1] + s[1]]).collect();
     let (pa, wd, ct) = refine(g, &smooth_path(&moved, 3.0));
     let thr = MIN_CONTRAST * c_ref;
@@ -188,6 +232,99 @@ pub fn search(
     d.cotyledons = cotyledons(g, &d.path, &d.width, &d.contrast, 0, p.pix_per_mm);
     d.guided = true;
     Some(d)
+}
+
+/// A suggested line for the seedling of `prior` [its line in a
+/// neighbouring photo] in the destriped photo `g`: that line moved to where
+/// it fits best and onto the stem as far as one is seen [not moved where
+/// no stem stands out]. None for a line
+/// too short to place.
+pub fn place(g: &Gray, prior: &Detection, p: &PlateParams, max_shift: f64) -> Option<Detection> {
+    if prior.path.len() < 15 {
+        return None;
+    }
+    let (s, clear) = best_shift(g, &prior.path, max_shift);
+    let n = prior.path.len();
+    let (pa, wd, ct) = if clear {
+        // A stem stands out: moved there, and onto its middle [unless the
+        // refined line wanders off]
+        let moved: Vec<[f64; 2]> = prior
+            .path
+            .iter()
+            .map(|q| [q[0] + s[0], q[1] + s[1]])
+            .collect();
+        let moved = smooth_path(&moved, 3.0);
+        let (pa, wd, ct) = refine(g, &moved);
+        if one_way(&pa, &moved) <= 0.5 * max_shift {
+            (pa, wd, ct)
+        } else {
+            (moved, vec![f64::NAN; n], vec![f64::NAN; n])
+        }
+    } else {
+        // No stem stands out: where it was in the neighbouring photo
+        (prior.path.clone(), vec![f64::NAN; n], vec![f64::NAN; n])
+    };
+    let mut d = measure(pa, 0, wd, ct);
+    d.junction = junction(&d.path, &d.width, 0, p.pix_per_mm);
+    d.cotyledons = cotyledons(g, &d.path, &d.width, &d.contrast, 0, p.pix_per_mm);
+    d.guided = true;
+    d.suggestion = Some(State::Open);
+    Some(d)
+}
+
+/// Suggested lines for the gaps of `tracks` the guided search left
+/// [`fill` first]: from the photo after, else from the photo before, a
+/// photo at a time as in `fill`. `load(f)` gives photo `f`. Returns the
+/// gaps given one [track index, frame].
+pub fn suggest(
+    tracks: &mut [Track],
+    load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
+    p: &PlateParams,
+    max_shift: f64,
+) -> anyhow::Result<Vec<(usize, usize)>> {
+    use std::collections::{BTreeMap, HashSet};
+    let mut placed = Vec::new();
+    let mut tried: HashSet<(usize, usize)> = HashSet::new();
+    loop {
+        let mut todo: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+        for (i, t) in tracks.iter().enumerate() {
+            let nf = t.frames.len();
+            for f in 0..nf {
+                if t.frames[f].is_some() || tried.contains(&(i, f)) {
+                    continue;
+                }
+                let pick = if f + 1 < nf && t.frames[f + 1].is_some() {
+                    Some(f + 1)
+                } else if f > 0 && t.frames[f - 1].is_some() {
+                    Some(f - 1)
+                } else {
+                    None
+                };
+                if let Some(n) = pick {
+                    todo.entry(f).or_default().push((i, n));
+                }
+            }
+        }
+        if todo.is_empty() {
+            break;
+        }
+        for (f, gaps) in todo {
+            let g = destripe(&load(f)?, 2001, 8);
+            let found: Vec<Option<Detection>> = gaps
+                .par_iter()
+                .map(|&(i, n)| place(&g, tracks[i].frames[n].as_ref()?, p, max_shift))
+                .collect();
+            for ((i, _), d) in gaps.into_iter().zip(found) {
+                tried.insert((i, f));
+                if let Some(d) = d {
+                    tracks[i].frames[f] = Some(d);
+                    placed.push((i, f));
+                }
+            }
+        }
+    }
+    placed.sort_unstable();
+    Ok(placed)
 }
 
 /// Fill the gaps of `tracks` by the guided search; `load(f)` gives photo
@@ -429,5 +566,13 @@ mod tests {
         let filled = fill(&mut t, &load, &[40.0; 6], &params(), 20.0).unwrap();
         assert_eq!(filled, vec![(0, 1), (0, 5)]);
         assert!(t[0].frames[2].is_none());
+        // The gap left gets a suggested line, from the photo after
+        let placed = suggest(&mut t, &load, &params(), 20.0).unwrap();
+        assert_eq!(placed, vec![(0, 2)]);
+        let d = t[0].frames[2].as_ref().unwrap();
+        assert_eq!(d.suggestion, Some(State::Open));
+        assert!(!d.suggestion.unwrap().counts());
+        let cols: Vec<f64> = d.path.iter().map(|q| q[1]).collect();
+        assert!((nanmedian(&cols) - 158.0).abs() < 3.0, "col {}", nanmedian(&cols));
     }
 }

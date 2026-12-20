@@ -472,6 +472,21 @@ pub struct PlateResult {
     /// Each seedling's part of every frame, for the timelapse [None: not
     /// made]
     pub clips: Vec<Option<Clip>>,
+    /// Suggested lines left out of the analysis [open or ignored, see
+    /// guided.rs], in seedling and frame order
+    pub suggestions: Vec<Suggested>,
+}
+
+/// A suggested line left out of the analysis: not decided yet, or ignored.
+#[derive(Clone, Debug)]
+pub struct Suggested {
+    /// Index into `PlateResult::tracks`
+    pub track: usize,
+    pub frame: usize,
+    /// The line as cut [its `suggestion` says whether open or ignored]
+    pub line: detect::Detection,
+    /// The line before cutting [apex first, row, col]
+    pub uncut: Vec<[f64; 2]>,
 }
 
 /// A seedling's part of every frame, scaled down: the area its midlines
@@ -807,6 +822,44 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             ))
         })
         .collect();
+    // Gaps the guided search left: suggested lines, counted once accepted
+    // or corrected by hand [decisions in cut_corrections.json]
+    if cfg.tracking.guided_search {
+        let load = |f: usize| {
+            load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
+        };
+        let placed = guided::suggest(&mut tracks, &load, p, cfg.tracking.max_shift_px)?;
+        let mut open = Vec::new();
+        let (mut accepted, mut fixed, mut ignored) = (0, 0, 0);
+        for &(i, f) in &placed {
+            let number = tracks[i].number;
+            let state = match corr.decision(&names[f], number) {
+                Some(cuts::Decision::Accept) => guided::State::Accepted,
+                Some(cuts::Decision::Ignore) => guided::State::Ignored,
+                None if corr.corrected(&names[f], number) => guided::State::Fixed,
+                None => guided::State::Open,
+            };
+            match state {
+                guided::State::Accepted => accepted += 1,
+                guided::State::Fixed => fixed += 1,
+                guided::State::Ignored => ignored += 1,
+                guided::State::Open => open.push(format!("seedling {number} in {}", names[f])),
+            }
+            if let Some(d) = tracks[i].frames[f].as_mut() {
+                d.suggestion = Some(state);
+            }
+        }
+        if !placed.is_empty() {
+            log(format!(
+                "{} suggested line(s) where the guided search found no stem: {accepted} accepted, {fixed} corrected, {ignored} ignored, {} to check [left out until then]",
+                placed.len(),
+                open.len()
+            ));
+            for o in &open {
+                log(format!("  {o}"));
+            }
+        }
+    }
     // Destriped frames, for re-tracing [loaded when first needed]
     let destriped: std::cell::RefCell<std::collections::HashMap<usize, Gray>> = Default::default();
     let destripe = |f: usize| -> Result<()> {
@@ -937,7 +990,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             .or_else(|| carried.get(&(number, f, end)).map(|c| c.at))
     };
     let mut skipped = Vec::new();
-    let uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
+    let mut uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
         .iter()
         .map(|t| {
             t.frames
@@ -993,6 +1046,24 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             },
             names[*f]
         ));
+    }
+    // Suggested lines not counted [open or ignored]: out of the analysis
+    let mut suggestions = Vec::new();
+    for (k, t) in tracks.iter_mut().enumerate() {
+        for (f, slot) in t.frames.iter_mut().enumerate() {
+            if slot
+                .as_ref()
+                .and_then(|d| d.suggestion)
+                .is_some_and(|s| !s.counts())
+            {
+                suggestions.push(Suggested {
+                    track: k,
+                    frame: f,
+                    line: slot.take().unwrap(),
+                    uncut: uncut[k][f].take().unwrap_or_default(),
+                });
+            }
+        }
     }
     let count = |end: cuts::End| {
         tracks
@@ -1258,6 +1329,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         previews,
         uncut,
         clips,
+        suggestions,
     })
 }
 
