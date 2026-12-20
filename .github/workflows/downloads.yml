@@ -18,8 +18,6 @@ name: Downloads
 on:
   push:
     tags: ["v*"]
-    # TEMPORARY, to try the builds before this reaches main: remove again
-    branches: ["claude/blissful-pascal-hp1hle"]
   release:
     types: [published]
   workflow_dispatch:
