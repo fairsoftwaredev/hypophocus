@@ -162,11 +162,12 @@ Open for the re-tracing:
     from hour 1 on, so hour 0 is darker]. Sarah's series: 40 of 42 gaps
     filled, all 7 cases [22, 40 twice, 48, 51, 55, 56]; the 2 left are
     fragments.
-  - Lines found that way have a magenta edge [overview, timelapse, app],
-    `guided` in cuts.json, `frames_guided` in seedlings.csv. Still to do:
-    the user accepts or fixes them in each photo in the app. No copied
-    or invented positions: a missing hour stays a gap [the analysis
-    already works with gaps].
+  - Lines found that way are drawn and analysed like detected ones, not
+    highlighted [Sarah: it doesn't help, they count the same]; the user
+    corrects them like any other. Recorded only in the files: `guided`
+    in cuts.json, `frames_guided` in seedlings.csv. No copied or invented
+    positions: a missing hour stays a gap [the analysis already works
+    with gaps].
   - Next: complete lines the detection found only in part [51 in hours
     0, 2 and 3, 40 in hour 16: only the upper or lower part of the stem],
     with the same search; the automatic cut copies the short length to
@@ -189,9 +190,8 @@ Open for the re-tracing:
 
 - **Clean up the colours and marks** of the lines and cut points
   [overview, timelapse, app]: by now red / orange / brown / grey for the
-  use, group colours in the app, dashed for not found, a magenta edge for
-  the guided search, white / cyan dots, cyan rings and dark grey dots for
-  cut points. Fewer, clearer marks and one legend shared by all of them.
+  use, group colours in the app, dashed for not found, white / cyan dots,
+  cyan rings and dark grey dots for cut points. Fewer, clearer marks and one legend shared by all of them.
 
 - **Settings screen in the app** instead of editing plate.toml: each
   adjustable setting with an example picture of its effect [before and

@@ -58,8 +58,6 @@ pub(super) const BROWN: [u8; 3] = [150, 85, 40];
 pub(super) const YELLOW: [u8; 3] = [255, 230, 0];
 pub(super) const WHITE: [u8; 3] = [255, 255, 255];
 pub(super) const CYAN: [u8; 3] = [0, 220, 255];
-/// Edge of a midline found by the guided search [super::guided]
-pub(super) const MAGENTA: [u8; 3] = [255, 0, 255];
 
 pub(super) fn colour(u: &Use) -> [u8; 3] {
     match u {
@@ -101,9 +99,6 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
                 .map(|q| [x0 + q[1] / 2.0, q[0] / 2.0])
                 .collect();
             if found.is_some() {
-                if d.guided {
-                    pic.polyline(&pts, 7.0, MAGENTA);
-                }
                 pic.polyline(&pts, 3.0, colour(u));
             } else {
                 pic.dashed(&pts, 3.0, colour(u), 8.0);
@@ -157,7 +152,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
         draw_frame(&mut pic, r, 0, 0.0, hpf);
         draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, hpf);
         pic.label(
-            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]    magenta edge: found by the guided search [see cuts.json]",
+            "red: analysed    orange: growth left out [see seedlings.csv], tip angle analysed    brown: fragment, left out    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
             20.0,
             (a.2.max(b.2) + 8) as f64,
             28.0,

@@ -31,8 +31,9 @@
 //! followed step by step: backwards from the photo after it, and forwards
 //! from the photo before only where the seedling is not known later or
 //! the search backwards stopped. Nothing is made up: a photo where the
-//! stem can't be seen stays a gap. Lines found this way are marked
-//! [`Detection::guided`].
+//! stem can't be seen stays a gap. Lines found this way are drawn and
+//! analysed like detected ones; [`Detection::guided`] only records it
+//! [cuts.json, seedlings.csv].
 
 use rayon::prelude::*;
 

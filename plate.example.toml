@@ -55,7 +55,7 @@ carry_corrections = true
 max_shift_px = 20.0         # largest distance between a seedling's midlines in two frames [pixels]
 min_frames = 0.5            # a seedling must be found in at least this fraction of the frames
 # Where a seedling was not found in a photo, look for it again along its
-# midline in the neighbouring photo; lines found so get a magenta edge.
+# midline in the neighbouring photo [counted like any other line].
 guided_search = true
 
 [growth]

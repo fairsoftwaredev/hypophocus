@@ -681,7 +681,6 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - White: found automatically. Cyan: corrected by you.\n\
                  - Dark grey: no cut point found [the cotyledons or the root-shoot junction were not recognised], the line just ends there. Drag it to set one.\n\
                  - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
-                 - Magenta edge around a line: the seedling was not detected in this photo, so it was looked for again along its line in a neighbouring photo [guided search]. Check it; its dots can be dragged like any other.\n\
                  - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
                  - Up/down arrow keys: previous/next seedling.\n\

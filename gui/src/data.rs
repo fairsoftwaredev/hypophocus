@@ -26,9 +26,6 @@ pub struct FrameCuts {
     pub bottom: Option<Cut>,
     /// The midline before cutting [x, y; base to apex]
     pub uncut: Vec<[f32; 2]>,
-    /// Found by the guided search [along the seedling's line in a
-    /// neighbouring photo], not by the detection
-    pub guided: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -80,7 +77,6 @@ impl Cuts {
                         Some(FrameCuts {
                             top: f.get("top").and_then(cut),
                             bottom: f.get("bottom").and_then(cut),
-                            guided: f.get("guided").and_then(Value::as_bool).unwrap_or(false),
                             uncut: f
                                 .get("uncut")
                                 .and_then(Value::as_array)

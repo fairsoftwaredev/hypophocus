@@ -182,10 +182,11 @@ ruler in the photos [the test series has none; 30 is an estimate].
    seedling], left out of everything, and grey is left out by `select` /
    `exclude`. A
    seedling not found in that frame is drawn dashed, with its midline from
-   the nearest frame it was found in, so every number shows in both. A
-   line with a magenta edge was found by the guided search: the detection
-   missed the seedling in that photo, so it was looked for again along
-   its line in the neighbouring photo [`tracking.guided_search`].
+   the nearest frame it was found in, so every number shows in both.
+   Where the detection missed a seedling in a photo, it is looked for
+   again along its line in the neighbouring photo
+   [`tracking.guided_search`]; a line found so is drawn and analysed like
+   any other [`guided` in cuts.json, `frames_guided` in seedlings.csv].
 2. Then pick seedlings by number and run again:
    - `select = [3, 4, 5, 7, 15, 45]`: only these;
    - `exclude = [12, 30]`: all but these;
@@ -330,7 +331,7 @@ All are settings in `plate.toml`:
 | `detection.carry_corrections` | true | carry each cut correction over to the neighbouring photos, until the automatic cut agrees again |
 | `tracking.max_shift_px` | 20 | largest move of a midline between frames |
 | `tracking.min_frames` | 0.5 | a seedling must be found in this fraction of the frames |
-| `tracking.guided_search` | true | where a seedling was not found in a photo, look for it again along its midline in the neighbouring photo [drawn with a magenta edge] |
+| `tracking.guided_search` | true | where a seedling was not found in a photo, look for it again along its midline in the neighbouring photo |
 | `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |

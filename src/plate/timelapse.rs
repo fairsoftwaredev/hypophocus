@@ -4,7 +4,7 @@
 //! [`plot.timelapse_labels`] and, if asked for, the analysed midline and
 //! cut points [`plot.timelapse_midlines`].
 
-use super::output::{colour, BROWN, CYAN, MAGENTA, ORANGE, RED, WHITE, YELLOW};
+use super::output::{colour, BROWN, CYAN, ORANGE, RED, WHITE, YELLOW};
 use super::{Clip, PlateConfig, PlateResult};
 use crate::plot::Picture;
 use anyhow::{Context, Result};
@@ -53,9 +53,6 @@ fn seedling_frame(
                     [x, y]
                 })
                 .collect();
-            if d.guided {
-                pic.polyline(&pts, 5.0, MAGENTA);
-            }
             pic.polyline(&pts, 2.0, colour(&r.uses[k]));
             for cut in [d.top_cut, d.bottom_cut].iter().flatten() {
                 if cut.carried_from.is_some() {
