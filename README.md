@@ -139,10 +139,19 @@ or type the path in Terminal].
      point for that seedling and hour; it stays as a faint grey dashed
      line, and *Use it again* brings it back]. *Undo* takes an accepted
      one back. The sidebar lists the open ones [seedling and hour];
-     *Next suggestion* or the N key jumps to the next one.
+     *Next suggestion* or the N key jumps to the next one. A seedling
+     left out [*Leave out*, or not among *Only these*] has nothing to
+     check: its suggested line is drawn faint and not listed.
 
    Corrections are saved in `configuration/cut_corrections.json` as you go [see
    below]; press *Re-run analysis* to use them.
+
+   Quickest way, shown as a tip above *Re-run analysis*: correct the cut
+   points in the **last photo** first and re-run: the corrections are
+   carried back through the earlier photos. Then check the **first
+   photo**, correct what is wrong there and re-run again: every photo in
+   between gets a point mixed from both. Then only the photos where that
+   is still off need a look.
 5. **Seedlings and groups** [in the sidebar, under the settings]: seedling
    numbers as in the photo, separated by commas [e.g. `3, 4, 15`; spaces
    don't matter]. *Only these* [empty: all] and *Leave out* pick the

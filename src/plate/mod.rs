@@ -830,9 +830,12 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         };
         let placed = guided::suggest(&mut tracks, &load, p, cfg.tracking.max_shift_px)?;
         let mut open = Vec::new();
-        let (mut accepted, mut fixed, mut ignored) = (0, 0, 0);
+        let (mut accepted, mut fixed, mut ignored, mut left_out) = (0, 0, 0, 0);
         for &(i, f) in &placed {
             let number = tracks[i].number;
+            // Nothing to check for a seedling left out by select / exclude
+            let skip = (!cfg.data.select.is_empty() && !cfg.data.select.contains(&number))
+                || cfg.data.exclude.contains(&number);
             let state = match corr.decision(&names[f], number) {
                 Some(cuts::Decision::Accept) => guided::State::Accepted,
                 Some(cuts::Decision::Ignore) => guided::State::Ignored,
@@ -840,6 +843,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 None => guided::State::Open,
             };
             match state {
+                _ if skip => left_out += 1,
                 guided::State::Accepted => accepted += 1,
                 guided::State::Fixed => fixed += 1,
                 guided::State::Ignored => ignored += 1,
@@ -851,7 +855,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         }
         if !placed.is_empty() {
             log(format!(
-                "{} suggested line(s) where the guided search found no stem: {accepted} accepted, {fixed} corrected, {ignored} ignored, {} to check [left out until then]",
+                "{} suggested line(s) where the guided search found no stem: {accepted} accepted, {fixed} corrected, {ignored} ignored, {left_out} of seedlings left out, {} to check [left out until then]",
                 placed.len(),
                 open.len()
             ));

@@ -509,6 +509,44 @@ fn screenshots() {
     assert_eq!(h.state().exp.as_ref().unwrap().seedling, None);
     save(&mut h, &out, "8g_none_selected.png");
 
+    // 8h. The fast track: with no corrections, a tip to start with the
+    // last photo; with corrections there only [and analysed], one to go
+    // on with the first photo
+    {
+        let kept = {
+            let e = h.state_mut().exp.as_mut().unwrap();
+            let kept = std::mem::take(&mut e.corrections.corrections);
+            e.unanalysed = false;
+            e.frame = 3;
+            kept
+        };
+        h.run_steps(3);
+        save(&mut h, &out, "8h_tip_last_photo.png");
+        h.get_by_label("Go to the last photo").click();
+        h.run_steps(3);
+        let n = h.state().exp.as_ref().unwrap().frames.len();
+        assert_eq!(h.state().exp.as_ref().unwrap().frame, n - 1);
+        {
+            let e = h.state_mut().exp.as_mut().unwrap();
+            let last = e.frames[n - 1].file_stem().unwrap().to_string_lossy().into_owned();
+            e.corrections.set(hypophocus::plate::cuts::Correction {
+                image: last,
+                seedling: 25,
+                cut: hypophocus::plate::cuts::End::Top,
+                x: 0.0,
+                y: 0.0,
+            });
+        }
+        h.run_steps(3);
+        save(&mut h, &out, "8i_tip_first_photo.png");
+        h.get_by_label("Go to the first photo").click();
+        h.run_steps(3);
+        assert_eq!(h.state().exp.as_ref().unwrap().frame, 0);
+        h.state_mut().exp.as_mut().unwrap().corrections.corrections = kept;
+        h.run_steps(2);
+        println!("fast track: last photo, then the first");
+    }
+
     // 9. Seedlings and groups: two groups, one left out; colours in the
     // photo
     {
@@ -541,6 +579,15 @@ fn screenshots() {
     assert_eq!(cfg.data.exclude, vec![29]);
     assert_eq!(cfg.groups.of(23), Some("Col-0"));
     assert_eq!(cfg.groups.of(28), Some("phot1"));
+    // 29 left out: its suggested line needs no check
+    {
+        let e = h.state().exp.as_ref().unwrap();
+        let cuts = e.cuts.as_ref().unwrap();
+        assert!(e
+            .open_suggestions()
+            .iter()
+            .all(|&(si, _)| cuts.seedlings[si].number != 29));
+    }
     save(&mut h, &out, "9_groups.png");
     // A colour picked for phot1: saved once its menu closes
     h.get_by_label("Colour of group phot1").click();

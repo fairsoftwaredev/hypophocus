@@ -106,6 +106,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                                 .color(Color32::from_gray(160)),
                         );
                     }
+                    Some(Suggestion::LeftOut) => {
+                        ui.label(
+                            egui::RichText::new("(suggested line of a seedling left out)")
+                                .color(Color32::from_gray(160)),
+                        );
+                    }
                     _ => {}
                 }
             }
@@ -197,7 +203,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             let Some(Some(fc)) = s.frames.get(e.frame) else {
                 continue;
             };
-            if fc.uncut.len() < 2 || e.suggestion(si, e.frame) == Some(Suggestion::Ignored) {
+            if fc.uncut.len() < 2
+                || matches!(
+                    e.suggestion(si, e.frame),
+                    Some(Suggestion::Ignored | Suggestion::LeftOut)
+                )
+            {
                 continue;
             }
             for end in [End::Top, End::Bottom] {
@@ -339,7 +350,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         }
         let selected = e.seedling == Some(si);
         let suggestion = e.suggestion(si, e.frame);
-        if let Some(st) = suggestion {
+        if let Some(st) = suggestion.filter(|st| *st != Suggestion::LeftOut) {
             let dist = pointer_at.map_or(f32::INFINITY, |p| {
                 pts.windows(2)
                     .map(|w| to_segment(p, w[0], w[1]))
@@ -347,8 +358,9 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             });
             suggested.push((si, s.number, st, pts[pts.len() - 1], Rect::from_points(&pts), dist));
         }
-        if suggestion == Some(Suggestion::Ignored) {
-            // Ignored: a faint dashed line, no cut points
+        if matches!(suggestion, Some(Suggestion::Ignored | Suggestion::LeftOut)) {
+            // Ignored, or the seedling left out: a faint dashed line, no
+            // cut points [and no box]
             painter.extend(egui::Shape::dashed_line(
                 &pts,
                 Stroke::new(if selected { 2.0 } else { 1.0 }, Color32::from_gray(140)),
@@ -646,6 +658,8 @@ fn suggestion_popup(
                                 "Corrected by you: counted in the analysis. Right-click a cyan dot to undo its correction.",
                             );
                         }
+                        // never shown [no box for a seedling left out]
+                        Suggestion::LeftOut => {}
                         Suggestion::Ignored => {
                             ui.small(format!("Ignored: {no_point}"));
                             if ui.button("Use it again").clicked() {

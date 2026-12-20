@@ -37,6 +37,9 @@ pub enum Suggestion {
     Fixed,
     /// The seedling is not in this photo: no data point there
     Ignored,
+    /// The seedling is left out [Leave out, or not among Only these]:
+    /// nothing to check
+    LeftOut,
 }
 
 /// Messages from the analysis thread.
@@ -302,6 +305,9 @@ impl Experiment {
     pub fn suggestion(&self, si: usize, frame: usize) -> Option<Suggestion> {
         let s = self.cuts.as_ref()?.seedlings.get(si)?;
         s.frames.get(frame)?.as_ref()?.suggestion.as_ref()?;
+        if self.picked.kind(s.number) == seedlings::Kind::LeftOut {
+            return Some(Suggestion::LeftOut);
+        }
         let image = self
             .frames
             .get(frame)?
@@ -314,6 +320,37 @@ impl Experiment {
             None if self.corrections.corrected(&image, s.number) => Suggestion::Fixed,
             None => Suggestion::Open,
         })
+    }
+
+    /// The quickest way through the corrections, while it applies: the
+    /// tip, its button and the photo the button shows. First the last
+    /// photo [its corrections are carried back through the earlier ones],
+    /// then, once analysed with them, the first photo [every photo in
+    /// between then gets a point mixed from both].
+    pub fn fast_track(&self) -> Option<(&'static str, &'static str, usize)> {
+        if self.cuts.is_none() || self.unanalysed || self.running() || self.frames.len() < 2 {
+            return None;
+        }
+        let name = |f: usize| -> Option<String> {
+            Some(self.frames.get(f)?.file_stem()?.to_string_lossy().into_owned())
+        };
+        let last = name(self.frames.len() - 1)?;
+        let c = &self.corrections.corrections;
+        if c.is_empty() {
+            Some((
+                "Tip: correct the cut points in the last photo first, then Re-run analysis: your corrections are carried back through the earlier photos.",
+                "Go to the last photo",
+                self.frames.len() - 1,
+            ))
+        } else if c.iter().all(|c| c.image == last) {
+            Some((
+                "Next: check the first photo and correct the cut points that are wrong, then Re-run analysis: every photo in between gets a point mixed from both.",
+                "Go to the first photo",
+                0,
+            ))
+        } else {
+            None
+        }
     }
 
     /// The suggested lines not decided yet [seedling index, frame], by
@@ -333,12 +370,16 @@ impl Experiment {
         out.into_iter().map(|(_, si, f)| (si, f)).collect()
     }
 
-    /// Whether any line of the run is a suggested one [decided or not].
+    /// Whether any line of the run is a suggested one [decided or not] of
+    /// a seedling not left out.
     pub fn has_suggestions(&self) -> bool {
         self.cuts.as_ref().is_some_and(|c| {
-            c.seedlings
-                .iter()
-                .any(|s| s.frames.iter().flatten().any(|f| f.suggestion.is_some()))
+            c.seedlings.iter().enumerate().any(|(si, s)| {
+                (0..s.frames.len()).any(|f| {
+                    self.suggestion(si, f)
+                        .is_some_and(|st| st != Suggestion::LeftOut)
+                })
+            })
         })
     }
 
@@ -867,6 +908,11 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
             egui::Color32::from_rgb(0, 200, 240),
             "Changes since the last analysis: run it to use them.",
         );
+    } else if let Some((tip, button, frame)) = e.fast_track() {
+        ui.small(tip);
+        if ui.small_button(button).clicked() {
+            e.frame = frame;
+        }
     } else if e.cuts.is_none() && !e.frames.is_empty() {
         ui.small("Not analysed yet: run the analysis to see the seedlings.");
     } else if e.frames.is_empty() {
