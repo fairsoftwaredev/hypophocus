@@ -27,9 +27,17 @@ env:
 jobs:
   mac:
     name: Mac [Apple silicon]
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch this repository: it uses SHA-256 commit
+      # IDs [git init --object-format=sha256]
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
       - name: App bundle and disk image
@@ -64,7 +72,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch this repository: it uses SHA-256 commit
+      # IDs [git init --object-format=sha256]
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
       - name: ZIP
@@ -86,7 +102,15 @@ jobs:
     # the oldest supported runner, so the program also runs on older systems
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch this repository: it uses SHA-256 commit
+      # IDs [git init --object-format=sha256]
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
       - name: Archive
@@ -113,7 +137,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch this repository: it uses SHA-256 commit
+      # IDs [git init --object-format=sha256]
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
       - uses: actions/download-artifact@v4
         with:
           path: downloads
