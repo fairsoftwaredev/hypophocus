@@ -168,10 +168,16 @@ Open for the re-tracing:
     in cuts.json, `frames_guided` in seedlings.csv. No copied or invented
     positions: a missing hour stays a gap [the analysis already works
     with gaps].
-  - Next: complete lines the detection found only in part [51 in hours
-    0, 2 and 3, 40 in hour 16: only the upper or lower part of the stem],
-    with the same search; the automatic cut copies the short length to
-    the photos around them [51 in hour 1].
+  - Lines found only in part completed [same option]: a line shorter
+    than 60 % of the seedling's usual one is searched for again from a
+    neighbouring photo where it is whole, and replaced when the result
+    is at least 1 mm longer and runs along it. Ends the search only goes
+    a little past [under 1.5 mm] stay where the detection put them [it
+    may run past the apex into the agar]. Not caused by the stripes: the
+    stems are clearly visible there, the detection breaks at a faint spot
+    or next to the seed coat. Sarah's series: 11 lines completed, 40 in
+    hours 16 to 23 [6.5 mm before, 18 now], 51 in hours 0 to 3 [6.8 mm,
+    now 14.7 to 15.8], 45 in hour 1 [5.2 mm, now 14.5].
   - Suggested lines done: where the guided search finds nothing [29 in
     hour 15, 52 in hour 5 in Sarah's series], the neighbouring photo's
     line is placed where it fits best, drawn dashed orange [`29 ?`] and

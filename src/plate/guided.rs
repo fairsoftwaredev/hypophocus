@@ -35,6 +35,17 @@
 //! analysed like detected ones; [`Detection::guided`] only records it
 //! [cuts.json, seedlings.csv].
 //!
+//! Lines the detection found only in part [shorter than `PARTIAL` of the
+//! seedling's usual line: e.g. only the upper part of the stem, where the
+//! lower part runs next to the seed coat, or the middle, where the stem
+//! is fainter for a moment] are completed the same way [`complete`]: the
+//! search runs from a neighbouring photo where the line is whole, and its
+//! line replaces the part when it is at least 1 mm longer and runs along
+//! it. Else the part stays as it was. An end of the part that the search
+//! goes past by less than `KEEP_MM` stays where the detection put it: the
+//! part ended there, not short of a missing piece [the search may run on
+//! past the apex into the agar, by the 1 mm it was lengthened there].
+//!
 //! Where the search can't confirm the seedling, [`suggest`] places a
 //! suggested line instead: the line from the neighbouring photo, moved to
 //! where it fits best. It counts in the analysis only once the user
@@ -88,6 +99,16 @@ pub const MIN_CONTRAST: f64 = 0.5;
 pub const MIN_SUPPORTED: f64 = 0.8;
 /// Least length, as a fraction of the line it was found from.
 pub const MIN_LENGTH: f64 = 0.7;
+/// Shorter than this share of the seedling's usual line: found only in
+/// part.
+pub const PARTIAL: f64 = 0.6;
+/// How far a line found only in part may lie from the completed one
+/// [median, mm]: it must run along it.
+const ALONG_MM: f64 = 0.5;
+/// How far the search may go past an end of a line found only in part
+/// before that end counts as missing [mm]; less, and the end found by the
+/// detection is kept.
+const KEEP_MM: f64 = 1.5;
 /// How far the line from the neighbouring photo is lengthened at the apex
 /// before the search [mm].
 const GROWTH_MM: f64 = 1.0;
@@ -327,19 +348,10 @@ pub fn suggest(
     Ok(placed)
 }
 
-/// Fill the gaps of `tracks` by the guided search; `load(f)` gives photo
-/// `f`, `frame_c[f]` its contrast level [median contrast of its kept
-/// lines]. Returns the gaps filled [track index, frame].
-pub fn fill(
-    tracks: &mut [Track],
-    load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
-    frame_c: &[f64],
-    p: &PlateParams,
-    max_shift: f64,
-) -> anyhow::Result<Vec<(usize, usize)>> {
-    use std::collections::{BTreeMap, HashSet};
-    // Each seedling's usual line length [detected lines, before cutting]
-    let usual: Vec<f64> = tracks
+/// Each seedling's usual line length [detected lines, before cutting;
+/// pixels] and its contrast relative to its photos' [`frame_c`].
+fn norms(tracks: &[Track], frame_c: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let usual = tracks
         .iter()
         .map(|t| {
             nanmedian(
@@ -352,8 +364,7 @@ pub fn fill(
             )
         })
         .collect();
-    // Each seedling's contrast relative to its photos'
-    let rel: Vec<f64> = tracks
+    let rel = tracks
         .iter()
         .map(|t| {
             nanmedian(
@@ -367,6 +378,147 @@ pub fn fill(
             )
         })
         .collect();
+    (usual, rel)
+}
+
+/// Whether `d`, a line of seedling `t`, lies on another seedling's line in
+/// photo `f` [within `max_shift`].
+fn taken(tracks: &[Track], i: usize, f: usize, d: &Detection, max_shift: f64) -> bool {
+    tracks.iter().enumerate().any(|(j, t)| {
+        j != i
+            && t.frames[f]
+                .as_ref()
+                .is_some_and(|o| path_distance(&d.path, &o.path) <= max_shift)
+    })
+}
+
+/// `d` [the search's line for a line found only in part, `had`] with
+/// the ends of `had` kept where `d` only goes a little past them [less
+/// than `KEEP_MM`]: `d` cut there, measured again in `g`.
+fn keep_ends(g: &Gray, d: Detection, had: &Detection, p: &PlateParams) -> Detection {
+    let ppm = p.pix_per_mm;
+    let nearest = |q: [f64; 2]| -> (usize, f64) {
+        d.path
+            .iter()
+            .enumerate()
+            .map(|(k, r)| (k, (r[0] - q[0]).hypot(r[1] - q[1])))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or((0, f64::INFINITY))
+    };
+    let n = d.path.len();
+    let (ka, da) = nearest(had.path[0]);
+    let (kb, db) = nearest(had.path[had.path.len() - 1]);
+    let near = ALONG_MM * ppm;
+    let a = if da <= near && arc_len(&d.path[..=ka]) < KEEP_MM * ppm { ka } else { 0 };
+    let b = if db <= near && arc_len(&d.path[kb..]) < KEEP_MM * ppm { kb } else { n - 1 };
+    if (a, b) == (0, n - 1) || b < a + 15 {
+        return d;
+    }
+    let mut e = measure(
+        d.path[a..=b].to_vec(),
+        0,
+        d.width[a..=b].to_vec(),
+        d.contrast[a..=b].to_vec(),
+    );
+    e.junction = junction(&e.path, &e.width, 0, ppm);
+    e.cotyledons = cotyledons(g, &e.path, &e.width, &e.contrast, 0, ppm);
+    e.guided = true;
+    e
+}
+
+/// Complete the lines of `tracks` the detection found only in part
+/// [shorter than `PARTIAL` of the seedling's usual line], by the guided
+/// search from a neighbouring photo where the line is whole [the photo
+/// after first, as in `fill`; a photo at a time, so a run of such photos
+/// is followed step by step]. A completed line replaces the part when it
+/// is at least 1 mm longer and runs along it [`ALONG_MM`]. Returns the
+/// lines completed [track index, frame].
+pub fn complete(
+    tracks: &mut [Track],
+    load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
+    frame_c: &[f64],
+    p: &PlateParams,
+    max_shift: f64,
+) -> anyhow::Result<Vec<(usize, usize)>> {
+    use std::collections::{BTreeMap, HashSet};
+    let (usual, rel) = norms(tracks, frame_c);
+    let part = |i: usize, d: &Detection| arc_len(&d.path) < PARTIAL * usual[i];
+    let mut done = Vec::new();
+    // Tried from a neighbour without success [track, frame, neighbour]
+    let mut tried: HashSet<(usize, usize, usize)> = HashSet::new();
+    loop {
+        let mut todo: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+        for (i, t) in tracks.iter().enumerate() {
+            let nf = t.frames.len();
+            let whole = |n: usize, f: usize| {
+                t.frames[n].as_ref().is_some_and(|d| !part(i, d) && d.suggestion.is_none())
+                    && !tried.contains(&(i, f, n))
+            };
+            for f in 0..nf {
+                let Some(d) = &t.frames[f] else { continue };
+                if !part(i, d) || d.suggestion.is_some() {
+                    continue;
+                }
+                let pick = if f + 1 < nf && whole(f + 1, f) {
+                    Some(f + 1)
+                } else if f > 0 && whole(f - 1, f) {
+                    Some(f - 1)
+                } else {
+                    None
+                };
+                if let Some(n) = pick {
+                    todo.entry(f).or_default().push((i, n));
+                }
+            }
+        }
+        if todo.is_empty() {
+            break;
+        }
+        for (f, list) in todo {
+            let g = destripe(&load(f)?, 2001, 8);
+            let found: Vec<Option<Detection>> = list
+                .par_iter()
+                .map(|&(i, n)| {
+                    let prior = tracks[i].frames[n].as_ref()?;
+                    let had = tracks[i].frames[f].as_ref()?;
+                    let c = rel[i] * frame_c.get(f).copied().unwrap_or(f64::NAN);
+                    let d = search(&g, prior, c, usual[i], p, max_shift)?;
+                    let d = keep_ends(&g, d, had, p);
+                    // Longer, and along the part found
+                    (arc_len(&d.path) >= arc_len(&had.path) + p.pix_per_mm
+                        && one_way(&d.path, &had.path) <= ALONG_MM * p.pix_per_mm)
+                        .then_some(d)
+                })
+                .collect();
+            for ((i, n), d) in list.into_iter().zip(found) {
+                match d {
+                    Some(d) if !taken(tracks, i, f, &d, max_shift) => {
+                        tracks[i].frames[f] = Some(d);
+                        done.push((i, f));
+                    }
+                    _ => {
+                        tried.insert((i, f, n));
+                    }
+                }
+            }
+        }
+    }
+    done.sort_unstable();
+    Ok(done)
+}
+
+/// Fill the gaps of `tracks` by the guided search; `load(f)` gives photo
+/// `f`, `frame_c[f]` its contrast level [median contrast of its kept
+/// lines]. Returns the gaps filled [track index, frame].
+pub fn fill(
+    tracks: &mut [Track],
+    load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
+    frame_c: &[f64],
+    p: &PlateParams,
+    max_shift: f64,
+) -> anyhow::Result<Vec<(usize, usize)>> {
+    use std::collections::{BTreeMap, HashSet};
+    let (usual, rel) = norms(tracks, frame_c);
     let mut filled = Vec::new();
     // Gaps tried from a neighbour without success [track, frame, neighbour]
     let mut tried: HashSet<(usize, usize, usize)> = HashSet::new();
@@ -414,16 +566,8 @@ pub fn fill(
                 .collect();
             for ((i, n), d) in gaps.into_iter().zip(found) {
                 // Not on another seedling's line in this photo
-                let taken = d.as_ref().is_some_and(|d| {
-                    tracks.iter().enumerate().any(|(j, t)| {
-                        j != i
-                            && t.frames[f]
-                                .as_ref()
-                                .is_some_and(|o| path_distance(&d.path, &o.path) <= max_shift)
-                    })
-                });
                 match d {
-                    Some(d) if !taken => {
+                    Some(d) if !taken(tracks, i, f, &d, max_shift) => {
                         tracks[i].frames[f] = Some(d);
                         filled.push((i, f));
                     }
@@ -574,5 +718,73 @@ mod tests {
         assert!(!d.suggestion.unwrap().counts());
         let cols: Vec<f64> = d.path.iter().map(|q| q[1]).collect();
         assert!((nanmedian(&cols) - 158.0).abs() < 3.0, "col {}", nanmedian(&cols));
+    }
+
+    #[test]
+    fn completes_lines_found_only_in_part() {
+        // The stem runs from row 200 to 500 in every photo; the detection
+        // found only its upper part in photo 1 and its middle in photo 4
+        let photos: Vec<Gray> = (0..5).map(|_| photo(150.0, 200, 500)).collect();
+        let mut t = vec![Track {
+            number: 1,
+            frames: vec![
+                Some(line(150.0, 200, 500)),
+                Some(line(150.0, 200, 330)),
+                Some(line(150.0, 200, 500)),
+                Some(line(150.0, 200, 500)),
+                Some(line(150.0, 280, 400)),
+            ],
+        }];
+        let load = |f: usize| Ok(photos[f].clone());
+        let done = complete(&mut t, &load, &[40.0; 5], &params(), 20.0).unwrap();
+        assert_eq!(done, vec![(0, 1), (0, 4)]);
+        for f in [1, 4] {
+            let d = t[0].frames[f].as_ref().unwrap();
+            assert!(d.guided);
+            let (a, b) = (d.path[0], d.path[d.path.len() - 1]);
+            assert!((a[0] - 200.0).abs() < 8.0, "photo {f}: apex {a:?}");
+            assert!((b[0] - 500.0).abs() < 8.0, "photo {f}: base {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_part_stays_where_no_more_stem_is_seen() {
+        // Photo 1 shows only the upper part of the stem
+        let photos = [
+            photo(150.0, 200, 500),
+            photo(150.0, 200, 330),
+            photo(150.0, 200, 500),
+            photo(150.0, 200, 500),
+        ];
+        let mut t = vec![Track {
+            number: 1,
+            frames: vec![
+                Some(line(150.0, 200, 500)),
+                Some(line(150.0, 200, 330)),
+                Some(line(150.0, 200, 500)),
+                Some(line(150.0, 200, 500)),
+            ],
+        }];
+        let load = |f: usize| Ok(photos[f].clone());
+        let done = complete(&mut t, &load, &[40.0; 4], &params(), 20.0).unwrap();
+        assert!(done.is_empty());
+        let d = t[0].frames[1].as_ref().unwrap();
+        assert!(!d.guided);
+        assert_eq!(d.path.len(), 131);
+    }
+
+    #[test]
+    fn keeps_the_end_the_detection_found() {
+        // The search ran 15 px [0.5 mm] past the apex the detection found:
+        // cut back there; the base it added stays
+        let g = photo(150.0, 200, 500);
+        let had = line(150.0, 200, 330);
+        let d = keep_ends(&g, line(150.0, 185, 500), &had, &params());
+        assert_eq!(d.path[0][0], 200.0);
+        assert_eq!(d.path[d.path.len() - 1][0], 500.0);
+        assert!(d.guided);
+        // 100 px [3.3 mm] past it: a missing piece, kept
+        let d = keep_ends(&g, line(150.0, 100, 500), &had, &params());
+        assert_eq!(d.path[0][0], 100.0);
     }
 }

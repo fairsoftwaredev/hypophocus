@@ -237,8 +237,9 @@ pub struct PlateTracking {
     pub max_shift_px: f64,
     /// Fraction of the frames a seedling must be found in
     pub min_frames: f64,
-    /// Look for a seedling again in the photos where it was not found,
-    /// along its line in the neighbouring photo [see guided.rs]
+    /// Look for a seedling again in the photos where it was not found, or
+    /// found only in part, along its line in the neighbouring photo [see
+    /// guided.rs]
     pub guided_search: bool,
 }
 
@@ -773,6 +774,24 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 filled.len()
             ));
             for (i, f) in &filled {
+                log(format!(
+                    "  seedling {} in {}",
+                    tracks[*i].number,
+                    frames[*f].file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
+        }
+        // Lines found only in part: completed the same way
+        let load = |f: usize| {
+            load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
+        };
+        let done = guided::complete(&mut tracks, &load, &frame_c, p, cfg.tracking.max_shift_px)?;
+        if !done.is_empty() {
+            log(format!(
+                "guided search: {} line(s) found only in part completed",
+                done.len()
+            ));
+            for (i, f) in &done {
                 log(format!(
                     "  seedling {} in {}",
                     tracks[*i].number,
