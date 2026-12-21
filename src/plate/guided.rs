@@ -44,7 +44,10 @@
 //! it. Else the part stays as it was. An end of the part that the search
 //! goes past by less than `KEEP_MM` stays where the detection put it: the
 //! part ended there, not short of a missing piece [the search may run on
-//! past the apex into the agar, by the 1 mm it was lengthened there].
+//! past the apex into the agar, by the 1 mm it was lengthened there]. A
+//! completed line stops 0.5 mm before another seedling's line [lengthened
+//! at the base, it may run on along the root onto the seedling below;
+//! fragments don't count, they may be bits of its own seed coat].
 //!
 //! Where the search can't confirm the seedling, [`suggest`] places a
 //! suggested line instead: the line from the neighbouring photo, moved to
@@ -414,6 +417,12 @@ fn keep_ends(g: &Gray, d: Detection, had: &Detection, p: &PlateParams) -> Detect
     if (a, b) == (0, n - 1) || b < a + 15 {
         return d;
     }
+    cut_to(g, &d, a, b, p)
+}
+
+/// The points `a..=b` of the guided line `d`, measured again in `g`.
+fn cut_to(g: &Gray, d: &Detection, a: usize, b: usize, p: &PlateParams) -> Detection {
+    let ppm = p.pix_per_mm;
     let mut e = measure(
         d.path[a..=b].to_vec(),
         0,
@@ -424,6 +433,61 @@ fn keep_ends(g: &Gray, d: Detection, had: &Detection, p: &PlateParams) -> Detect
     e.cotyledons = cotyledons(g, &e.path, &e.width, &e.contrast, 0, ppm);
     e.guided = true;
     e
+}
+
+/// The guided line `d` for track `i` in photo `f` cut back to its longest
+/// run of points clear of the other seedlings' lines there [farther than
+/// `ALONG_MM`; lines at least `long` pixels long, so not fragments, which
+/// may be bits of this seedling's own seed coat]: lengthened at the base,
+/// it may run on along the root and onto the seedling below. None when
+/// under 15 points are left.
+fn clear_of_others(
+    g: &Gray,
+    d: Detection,
+    tracks: &[Track],
+    i: usize,
+    f: usize,
+    long: f64,
+    p: &PlateParams,
+) -> Option<Detection> {
+    let near = ALONG_MM * p.pix_per_mm;
+    let others: Vec<&Detection> = tracks
+        .iter()
+        .enumerate()
+        .filter(|&(j, _)| j != i)
+        .filter_map(|(_, t)| t.frames.get(f)?.as_ref())
+        .filter(|o| arc_len(&o.path) >= long)
+        .collect();
+    let clear: Vec<bool> = d
+        .path
+        .iter()
+        .map(|q| {
+            !others.iter().any(|o| {
+                o.path
+                    .iter()
+                    .any(|r| (r[0] - q[0]).abs() <= near && (r[0] - q[0]).hypot(r[1] - q[1]) <= near)
+            })
+        })
+        .collect();
+    if clear.iter().all(|&c| c) {
+        return Some(d);
+    }
+    // Longest run of clear points [a, b]
+    let (mut best, mut start) = (None::<(usize, usize)>, None::<usize>);
+    for (k, &c) in clear.iter().chain([false].iter()).enumerate() {
+        match (c, start) {
+            (true, None) => start = Some(k),
+            (false, Some(a)) => {
+                if best.is_none_or(|(x, y)| k - a > y - x + 1) {
+                    best = Some((a, k - 1));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    let (a, b) = best?;
+    (b >= a + 15).then(|| cut_to(g, &d, a, b, p))
 }
 
 /// Complete the lines of `tracks` the detection found only in part
@@ -443,6 +507,8 @@ pub fn complete(
     use std::collections::{BTreeMap, HashSet};
     let (usual, rel) = norms(tracks, frame_c);
     let part = |i: usize, d: &Detection| arc_len(&d.path) < PARTIAL * usual[i];
+    // Half the plate's typical line: shorter ones are fragments
+    let long = 0.5 * nanmedian(&usual);
     let mut done = Vec::new();
     // Tried from a neighbour without success [track, frame, neighbour]
     let mut tried: HashSet<(usize, usize, usize)> = HashSet::new();
@@ -484,6 +550,7 @@ pub fn complete(
                     let c = rel[i] * frame_c.get(f).copied().unwrap_or(f64::NAN);
                     let d = search(&g, prior, c, usual[i], p, max_shift)?;
                     let d = keep_ends(&g, d, had, p);
+                    let d = clear_of_others(&g, d, tracks, i, f, long, p)?;
                     // Longer, and along the part found
                     (arc_len(&d.path) >= arc_len(&had.path) + p.pix_per_mm
                         && one_way(&d.path, &had.path) <= ALONG_MM * p.pix_per_mm)
@@ -786,5 +853,28 @@ mod tests {
         // 100 px [3.3 mm] past it: a missing piece, kept
         let d = keep_ends(&g, line(150.0, 100, 500), &had, &params());
         assert_eq!(d.path[0][0], 100.0);
+    }
+
+    #[test]
+    fn stops_before_the_seedling_below() {
+        // Completed down to row 450, over the line of a seedling starting
+        // at row 330 below it: cut back to 0.5 mm [15 px] above that one
+        let g = photo(150.0, 100, 550);
+        let t = vec![
+            Track {
+                number: 1,
+                frames: vec![Some(line(150.0, 100, 200))],
+            },
+            Track {
+                number: 2,
+                frames: vec![Some(line(150.0, 330, 550))],
+            },
+        ];
+        let d = clear_of_others(&g, line(150.0, 100, 450), &t, 0, 0, 100.0, &params()).unwrap();
+        assert_eq!(d.path[0][0], 100.0);
+        assert_eq!(d.path[d.path.len() - 1][0], 314.0);
+        // A fragment [shorter than `long`] doesn't count
+        let d = clear_of_others(&g, line(150.0, 100, 450), &t, 0, 0, 300.0, &params()).unwrap();
+        assert_eq!(d.path[d.path.len() - 1][0], 450.0);
     }
 }

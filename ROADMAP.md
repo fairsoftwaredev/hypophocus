@@ -173,7 +173,9 @@ Open for the re-tracing:
     neighbouring photo where it is whole, and replaced when the result
     is at least 1 mm longer and runs along it. Ends the search only goes
     a little past [under 1.5 mm] stay where the detection put them [it
-    may run past the apex into the agar]. Not caused by the stripes: the
+    may run past the apex into the agar]. A completed line stops 0.5 mm
+    before another seedling's line [40 ran on along its root onto 53's
+    apex and, step by step, down 53's stem]. Not caused by the stripes: the
     stems are clearly visible there, the detection breaks at a faint spot
     or next to the seed coat. Sarah's series: 11 lines completed, 40 in
     hours 16 to 23 [6.5 mm before, 18 now], 51 in hours 0 to 3 [6.8 mm,
