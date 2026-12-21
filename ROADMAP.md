@@ -222,6 +222,12 @@ Open for the re-tracing:
     after settings found this way or set by hand.
   - Each setting shows its default beside the value used, so a changed
     one is easy to spot [maybe also a per-setting reset].
+  - A switch for the kind of photo: light seedlings on a dark background
+    [Sarah's] or dark seedlings on a light one [e.g. HypoQuantyl's
+    photos, and maybe other labs']. Today the detection only looks for
+    bright lines [`sato_bright`], so dark seedlings are not found at all;
+    the switch could invert the photos before the detection. The
+    automatic settings could also tell the two apart by themselves.
 - **Replicate plates in one experiment** [idea; details and questions
   when we tackle it]: add a second [maybe third] series of 24 photos to
   an existing experiment when the assay is repeated, to rule out effects
