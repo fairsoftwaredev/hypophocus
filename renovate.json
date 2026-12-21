@@ -22,6 +22,16 @@
       ],
       "matchCurrentVersion": "/^0\\./",
       "groupName": "minor and patch updates"
+    },
+    {
+      "description": "Linux build stays on the oldest runner on purpose, so the app also runs on older systems",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "ubuntu"
+      ],
+      "enabled": false
     }
   ]
 }
