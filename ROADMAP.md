@@ -222,6 +222,12 @@ Open for the re-tracing:
     after settings found this way or set by hand.
   - Each setting shows its default beside the value used, so a changed
     one is easy to spot [maybe also a per-setting reset].
+- **Replicate plates in one experiment** [idea; details and questions
+  when we tackle it]: add a second [maybe third] series of 24 photos to
+  an existing experiment when the assay is repeated, to rule out effects
+  of a single plate. Each plate is analysed and corrected as now; the
+  final analysis compares the plates with each other and takes them
+  together as one result per genotype [group].
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
