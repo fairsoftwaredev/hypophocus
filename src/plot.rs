@@ -308,20 +308,19 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
             );
             t += step;
         }
-        // Length ticks [mm]: row 1 at the apex
-        for v in ticks(0.0, ax.length_mm, 5) {
+        // Length ticks [mm]: row 1 at the apex, at round steps [0, 1, 2,
+        // ... not the length split in equal parts]
+        let step = nice_step(ax.length_mm);
+        let mut widest: f32 = 0.0;
+        let mut v = 0.0;
+        while v <= ax.length_mm + 1e-9 {
             let y = y0 as f64 + v / ax.length_mm.max(1e-12) * side as f64;
             let y = y.clamp(y0 as f64, (y0 + side) as f64);
             cv.rect(x0, y as i64 - 1, x0 + 10, y as i64 + 1, BLACK);
-            cv.text(
-                &label(v),
-                (x0 - 10) as f32,
-                y as f32,
-                fs,
-                Align::End,
-                Align::Middle,
-                false,
-            );
+            let l = label(v);
+            widest = widest.max(cv.text_width(&l, fs));
+            cv.text(&l, (x0 - 10) as f32, y as f32, fs, Align::End, Align::Middle, false);
+            v = ((v + step) / step).round() * step;
         }
         cv.text(
             "t (h)",
@@ -332,9 +331,10 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
             Align::Start,
             false,
         );
+        // Left of the widest tick label
         cv.text(
             "L (mm)",
-            (x0 - 75) as f32,
+            (x0 as f32 - 10.0 - widest - 12.0 - fs / 2.0).min((x0 - 75) as f32),
             (y0 + side / 2) as f32,
             fs,
             Align::Middle,
