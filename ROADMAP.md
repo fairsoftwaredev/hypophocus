@@ -236,5 +236,11 @@ Open for the re-tracing:
   together as one result per genotype [group].
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
+- **REGR map axis** [revisit later; Sarah first wants to learn more about
+  it]: the distance axis of `regr_map.png` [and `regr_map_groups.png`]
+  counts from the first measured point, 0.67 mm below the apex [as the
+  title says], so its 0 is 0.67 mm from the apex; the curvature maps
+  start at the apex. Maybe show the real distance from the apex [0.67,
+  2, 4, ... mm]. Kept as it is for now.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
   by default (`fit.apex_fraction`). Waiting for Sarah's decision.
