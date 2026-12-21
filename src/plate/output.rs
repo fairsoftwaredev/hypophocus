@@ -866,7 +866,7 @@ fn clean(name: &str) -> String {
 
 const GROWTH_COLS: &str =
     "vmax_mm_h,k_per_mm,x0_mm,n,regr_peak_pct_h,regr_peak_at_mm,growth_zone_95_mm,growth_r2";
-const BENDING_COLS: &str = "bottom_deg,hillslope_per_h,top_deg,ec50_h,bending_r2,amplitude_deg,max_rate_deg_h,t_10_90_h";
+const BENDING_COLS: &str = "bottom_deg,hillslope_per_h,top_deg,ec50_h,bending_r2,ec50_in_recording,amplitude_deg,max_rate_deg_h,t_10_90_h";
 
 fn growth_vals(s: Option<&GrowthSummary>) -> [f64; 8] {
     s.map_or([f64::NAN; 8], |s| {
@@ -883,14 +883,17 @@ fn growth_vals(s: Option<&GrowthSummary>) -> [f64; 8] {
     })
 }
 
-fn bending_vals(s: Option<&BendingSummary>) -> [f64; 8] {
-    s.map_or([f64::NAN; 8], |s| {
+/// The bending parameters; `ec50_in_recording` as 1 or 0 [in groups.csv
+/// the mean: the share of seedlings whose EC50 lies within the hours].
+fn bending_vals(s: Option<&BendingSummary>) -> [f64; 9] {
+    s.map_or([f64::NAN; 9], |s| {
         [
             s.bottom,
             s.hillslope,
             s.top,
             s.ec50,
             s.r2,
+            if s.ec50_in_recording { 1.0 } else { 0.0 },
             s.amplitude,
             s.max_rate,
             s.t_10_90,
@@ -1124,7 +1127,7 @@ fn write_fits(
             .filter_map(|&i| gs(&f.growth[i]))
             .map(|x| growth_vals(Some(&x)))
             .collect();
-        let rows_b: Vec<[f64; 8]> = g
+        let rows_b: Vec<[f64; 9]> = g
             .members
             .iter()
             .filter_map(|&i| bs(&f.bending[i]))

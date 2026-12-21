@@ -43,6 +43,8 @@ pub struct Fit {
     pub rmse: f64,
     /// Points fitted
     pub n: usize,
+    /// Smallest and largest x fitted [e.g. the first and last hour]
+    pub x_range: [f64; 2],
 }
 
 type Model = fn(f64, &[f64; 4]) -> f64;
@@ -119,6 +121,10 @@ fn fit(
         r2: if tot > 0.0 { 1.0 - c / tot } else { f64::NAN },
         rmse: (c / y.len() as f64).sqrt(),
         n: y.len(),
+        x_range: [
+            x.iter().copied().fold(f64::INFINITY, f64::min),
+            x.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        ],
     })
 }
 
@@ -361,6 +367,9 @@ pub struct BendingSummary {
     /// Time of half the bending [hours]
     pub ec50: f64,
     pub r2: f64,
+    /// Whether EC50 lies within the hours fitted: else only part of the
+    /// sigmoid was seen, and Bottom or Top is extrapolated
+    pub ec50_in_recording: bool,
     /// Top - Bottom [degrees]
     pub amplitude: f64,
     /// Steepest bending rate [degrees / h]
@@ -377,6 +386,7 @@ pub fn bending_summary(f: &Fit) -> BendingSummary {
         top: p[0] + p[1],
         ec50: p[2],
         r2: f.r2,
+        ec50_in_recording: p[2] >= f.x_range[0] && p[2] <= f.x_range[1],
         amplitude: p[1],
         max_rate: p[1] / (4.0 * p[3]),
         t_10_90: 2.0 * 9f64.ln() * p[3],
@@ -416,6 +426,7 @@ mod tests {
         let s = bending_summary(&f);
         assert!((s.amplitude - 30.0).abs() < 2.0, "{s:?}");
         assert!((s.ec50 - 5.0).abs() < 0.5, "{s:?}");
+        assert!(s.ec50_in_recording);
         assert!((s.max_rate - 5.0).abs() < 1.0, "{s:?}");
         // Prism's four-parameter logistic gives the same curve
         let prism = |x: f64| s.bottom + (s.top - s.bottom) / (1.0 + 10f64.powf((s.ec50 - x) * s.hillslope));
@@ -434,6 +445,7 @@ mod tests {
         let f = fit_bending(&t, &a).unwrap();
         assert!(f.r2 > 0.99, "{f:?}");
         assert!(f.params[2] > 23.0, "{f:?}");
+        assert!(!bending_summary(&f).ec50_in_recording);
         // and a seedling that does not bend gets a fit too, a poor one
         let flat: Vec<f64> = t.iter().map(|&x| ((x * 1.7).sin()) * 2.0).collect();
         let f = fit_bending(&t, &flat).unwrap();

@@ -340,8 +340,10 @@ Two things to know:
 - Where EC50 lies outside the recorded hours [the bending had begun
   before the first photo, or goes on after the last], only part of the
   sigmoid is seen: R² can be high while bottom or top is extrapolated far
-  beyond the data [up to +-360 degrees]. Check EC50 against the recorded
-  hours, and R², before using the parameters.
+  beyond the data [up to +-360 degrees]. `ec50_in_recording` in
+  `fits.csv` marks this: 1 where EC50 lies within the hours fitted, 0
+  where it does not [in `groups.csv`: the share of the group's seedlings
+  with 1]. Check it, and R², before using the parameters.
 
 ## The cut-offs
 
