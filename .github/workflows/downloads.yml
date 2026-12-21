@@ -106,8 +106,9 @@ jobs:
   linux:
     name: Linux
     if: github.event_name != 'release'
-    # the oldest supported runner, so the program also runs on older systems
-    runs-on: ubuntu-22.04
+    # a fixed Ubuntu version rather than ubuntu-latest, so a new image only
+    # comes through a deliberate update [Renovate opens one]
+    runs-on: ubuntu-24.04
     steps:
       # actions/checkout cannot fetch this repository: it uses SHA-256 commit
       # IDs [git init --object-format=sha256]
