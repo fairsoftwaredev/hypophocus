@@ -1,6 +1,6 @@
 [package]
 name = "hypophocus"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 description = "Hypocotyl phototropism assay: growth (velocity, REGR, fitted growth curves) and bending of every seedling on whole plates photographed over time"
 license = "MIT"
