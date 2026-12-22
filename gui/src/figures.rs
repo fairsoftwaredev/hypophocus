@@ -48,6 +48,8 @@ pub struct Pic {
     rect: Rect,
     /// Screen points per picture unit
     k: f32,
+    /// Left and right swapped
+    mirrored: bool,
 }
 
 /// A seedling: where its base is, how high it is, how far its top leans
@@ -139,10 +141,16 @@ impl Pic {
         painter.rect_stroke(rect, r, frame, StrokeKind::Middle);
         // Nothing sticks out
         let painter = painter.with_clip_rect(painter.clip_rect().intersect(rect));
-        Pic { painter, rect, k }
+        Pic { painter, rect, k, mirrored: false }
+    }
+
+    /// The same picture with left and right swapped, for what is drawn next.
+    fn mirror(&self) -> Pic {
+        Pic { painter: self.painter.clone(), mirrored: !self.mirrored, ..*self }
     }
 
     fn at(&self, p: P) -> Pos2 {
+        let p = if self.mirrored { (SIZE.x - p.0, p.1) } else { p };
         self.rect.min + self.k * egui::vec2(p.0, p.1)
     }
 
@@ -198,8 +206,9 @@ impl Pic {
             let d = ry * size;
             let c = (p.0 + d * a.sin(), p.1 - d * a.cos());
             let r = self.k * size * egui::vec2(rx, ry);
+            let turn = if self.mirrored { -a } else { a };
             self.painter
-                .add(EllipseShape::filled(self.at(c), r, pale(b * bb)).with_angle(a));
+                .add(EllipseShape::filled(self.at(c), r, pale(b * bb)).with_angle(turn));
         }
     }
 
@@ -786,15 +795,18 @@ pub fn length(p: &Pic, v: &Val) {
 
 pub fn positive(p: &Pic, v: &Val) {
     let s = Stem { x: 105.0, y: 130.0, h: 70.0, lean: 36.0, w: 12.0, b: 1.0 };
+    // Leaning to the positive side in both
+    let (p, beside) = if v.right() {
+        (p, Align2::LEFT_CENTER)
+    } else {
+        (&p.mirror(), Align2::RIGHT_CENTER)
+    };
     p.stem(&s);
     p.midline(&s);
     arc(p, s.p(0.82), 38.0, 48.0);
-    let right = v.right();
-    let (l, r) = if right { ("-", "+") } else { ("+", "-") };
-    p.text((32.0, 84.0), Align2::CENTER_CENTER, l, 34.0, PALE);
-    p.text((218.0, 84.0), Align2::CENTER_CENTER, r, 34.0, PALE);
-    let t = if right { "+38 deg" } else { "-38 deg" };
-    p.text((170.0, 20.0), Align2::LEFT_CENTER, t, 15.0, PALE);
+    p.text((32.0, 84.0), Align2::CENTER_CENTER, "-", 34.0, PALE);
+    p.text((218.0, 84.0), Align2::CENTER_CENTER, "+", 34.0, PALE);
+    p.text((170.0, 20.0), beside, "+38 deg", 15.0, PALE);
 }
 
 /// Smoothed over `s` neighbours on each side.

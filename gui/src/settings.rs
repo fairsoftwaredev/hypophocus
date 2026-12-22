@@ -407,7 +407,7 @@ pub const SECTIONS: &[Section] = &[
                 more: "Only changes the sign of tip angles and curvature.",
                 needs: None,
                 cases: &[
-                    Case(Right(false), "Leaning to the right is negative."),
+                    Case(Right(false), "Leaning to the left is positive."),
                     Case(Right(true), "Leaning to the right is positive."),
                 ],
                 draw: fig::positive,
