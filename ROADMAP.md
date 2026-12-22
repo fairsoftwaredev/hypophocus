@@ -21,7 +21,9 @@ Ideas agreed on for later, and what is built of them so far.
   while a cut point is dragged [instead of a keyboard shortcut overlay].
 - Timelapse GIFs per seedling and group [up to 3 a row], written by every
   run [`plot.timelapse`; ~10 % longer runs]: the plants only, labels on
-  [`timelapse_labels`], midline and cut points off [`timelapse_midlines`]. If that turns out annoyingly
+  [`timelapse_labels`]; the same with the midline and cut points
+  [`timelapse_midlines`] and with the curvature as a coloured line
+  [`timelapse_curvature`] in folders of their own, both off. If that turns out annoyingly
   slow, move them to a button in the app.
 
 - *Seedlings and groups* in the sidebar [the first draft below], saved on

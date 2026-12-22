@@ -237,6 +237,18 @@ pub fn curvature_profile(m: &[[f64; 2]], p: &BendingParams, pix_per_mm: f64) -> 
     )
 }
 
+/// The curvature along a whole midline: points `STEP_MM` apart from the
+/// apex down, each with its curvature [degrees per mm].
+pub fn curvature_along(
+    m: &[[f64; 2]],
+    p: &BendingParams,
+    pix_per_mm: f64,
+) -> Option<Vec<([f64; 2], f64)>> {
+    let v = curvature_profile(m, p, pix_per_mm)?;
+    let q = from_apex(m, STEP_MM * pix_per_mm);
+    Some(q.into_iter().zip(v).collect())
+}
+
 /// Value of a profile [one value every `STEP_MM`] at `s` mm, linearly
 /// interpolated; NaN beyond its end.
 fn at(prof: &[f64], s: f64) -> f64 {

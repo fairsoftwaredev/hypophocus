@@ -38,8 +38,8 @@
 //!   group, on one colour scale]; `previews/` [`previews = true`: the overview for every
 //!   frame]
 //!   - `fits/`: a figure per seedling: its data and fits
-//! - `timelapse/`: an animated GIF per seedling and per group
-//!   [super::timelapse; `plot.timelapse`]
+//! - `timelapse/`: an animated GIF per seedling and per group: `plain/`,
+//!   `midline/`, `curvature/` [super::timelapse; `plot.timelapse`]
 
 use super::fit::{
     bending_curve, bending_summary, growth_curve, growth_summary, BendingSummary, Fit,
@@ -72,15 +72,34 @@ pub(super) fn colour(u: &Use) -> [u8; 3] {
     }
 }
 
-/// The colour of seedling `n` in the overview: its group's; in no group:
+/// The colour of seedling `n` in the overview and the timelapse: its group's; in no group:
 /// how it is used. Once there are groups, one in no group is red also
 /// where its growth is left out, as in the app: orange may be a group's.
-fn overview_colour(cfg: &PlateConfig, u: &Use, n: usize) -> [u8; 3] {
+pub(super) fn overview_colour(cfg: &PlateConfig, u: &Use, n: usize) -> [u8; 3] {
     match (cfg.groups.of(n), u) {
         (Some(g), Use::Used) => cfg.group_colour(g),
         (None, Use::Flagged(_)) if has_groups(cfg) => RED,
         _ => colour(u),
     }
+}
+
+/// A midline on a photo, dashed with `dash`. Dark colours [the seventh
+/// group's is black] get a white edge, to be seen on it.
+pub(super) fn midline(
+    pic: &mut Picture,
+    pts: &[[f64; 2]],
+    width: f64,
+    c: [u8; 3],
+    dash: Option<f64>,
+) {
+    let mut draw = |w: f64, c: [u8; 3]| match dash {
+        Some(d) => pic.dashed(pts, w, c, d),
+        None => pic.polyline(pts, w, c),
+    };
+    if c.iter().all(|&v| v < 70) {
+        draw(width + 2.0, WHITE);
+    }
+    draw(width, c);
 }
 
 fn has_groups(cfg: &PlateConfig) -> bool {
@@ -138,11 +157,7 @@ fn draw_frame(
                 .map(|q| [x0 + q[1] / 2.0, q[0] / 2.0])
                 .collect();
             let c = overview_colour(cfg, u, t.number);
-            if found.is_some() {
-                pic.polyline(&pts, 3.0, c);
-            } else {
-                pic.dashed(&pts, 3.0, c, 8.0);
-            }
+            midline(pic, &pts, 3.0, c, found.is_none().then_some(8.0));
             if found.is_some() {
                 for c in [d.top_cut, d.bottom_cut].iter().flatten() {
                     let at = |q: [f64; 2]| (x0 + q[1] / 2.0, q[0] / 2.0);

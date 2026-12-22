@@ -748,7 +748,33 @@ impl Picture {
         }
     }
 
-    /// Text with its top left corner at (x, y), with a dark outline.
+    /// A line `width` pixels wide through points [x, y] less than a pixel
+    /// apart, each with its own colour, with a dark edge `rim` wide.
+    pub fn band(&mut self, pts: &[([f64; 2], Rgb)], width: f64, rim: f64) {
+        let (w, h) = (self.cv.w as i64, self.cv.h as i64);
+        let reach = width / 2.0 + rim + 0.5;
+        // The nearest point to each pixel, so that no pixel is drawn twice
+        let mut near: std::collections::BTreeMap<(i64, i64), (f64, usize)> = Default::default();
+        for (i, (p, _)) in pts.iter().enumerate() {
+            let span = |v: f64, n: i64| {
+                ((v - reach).floor() as i64).max(0)..=((v + reach).ceil() as i64).min(n - 1)
+            };
+            for y in span(p[1], h) {
+                for x in span(p[0], w) {
+                    let d = (x as f64 + 0.5 - p[0]).hypot(y as f64 + 0.5 - p[1]);
+                    if d < reach && near.get(&(y, x)).is_none_or(|n| d < n.0) {
+                        near.insert((y, x), (d, i));
+                    }
+                }
+            }
+        }
+        for ((y, x), (d, i)) in near {
+            self.cv.blend(x, y, BLACK, (reach - d).min(1.0) as f32);
+            let a = (width / 2.0 + 0.5 - d).clamp(0.0, 1.0);
+            self.cv.blend(x, y, pts[i].1, a as f32);
+        }
+    }
+
     /// A dashed line through `pts`: dashes and gaps `dash` pixels long.
     pub fn dashed(&mut self, pts: &[[f64; 2]], width: f64, c: [u8; 3], dash: f64) {
         let mut s = 0.0; // length along the line
@@ -769,6 +795,7 @@ impl Picture {
         }
     }
 
+    /// Text with its top left corner at (x, y), with a dark outline.
     pub fn label(&mut self, s: &str, x: f64, y: f64, size: f32, c: [u8; 3]) {
         for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
             self.cv.text_rgb(
@@ -841,6 +868,23 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn band_is_as_wide_as_asked() {
+        let mut p = Picture::new(40, 60).unwrap();
+        p.rect(0, 0, 40, 60, [90, 90, 90]);
+        let pts: Vec<_> = (0..200)
+            .map(|i| ([20.0, 5.0 + i as f64 / 4.0], if i < 100 { [200, 0, 0] } else { WHITE }))
+            .collect();
+        p.band(&pts, 6.0, 1.0);
+        let row = |y: usize| &p.pixels()[y * 40..(y + 1) * 40];
+        assert_eq!(row(15).iter().filter(|c| **c == [200, 0, 0]).count(), 6);
+        assert_eq!(row(45).iter().filter(|c| **c == WHITE).count(), 6);
+        assert_eq!(row(15).iter().filter(|c| **c == BLACK).count(), 2);
+        assert_eq!(row(15).iter().filter(|c| **c == [90, 90, 90]).count(), 32);
+        // Partly and wholly outside: cut off
+        p.band(&[([-50.0, 3.0], WHITE), ([39.5, 59.5], WHITE)], 6.0, 1.0);
+    }
 
     #[test]
     fn jet_ends() {

@@ -1,12 +1,18 @@
 //! `timelapse/` in the output folder: an animated GIF per seedling
 //! [`seedling_<n>.gif`] and per group [`group_<name>.gif`, up to 3
-//! seedlings a row]: the plants only, with the seedling number and hour
-//! [`plot.timelapse_labels`] and, if asked for, the analysed midline and
-//! cut points [`plot.timelapse_midlines`].
+//! seedlings a row], with the seedling number and hour
+//! [`plot.timelapse_labels`]. In a folder each:
+//! - `plain/`: the plants only;
+//! - `midline/`, if asked for [`plot.timelapse_midlines`]: with the
+//!   analysed midline and cut points;
+//! - `curvature/`, if asked for [`plot.timelapse_curvature`]: with the
+//!   midline as a line `plot.timelapse_curvature_mm` wide in the colours of
+//!   the curvature maps, and with labels their scale.
 
-use super::output::{colour, BROWN, CYAN, ORANGE, RED, WHITE, YELLOW};
+use super::output::{midline, overview_colour, BROWN, CYAN, ORANGE, RED, WHITE, YELLOW};
 use super::{Clip, PlateConfig, PlateResult};
-use crate::plot::Picture;
+use crate::bending::curvature_along;
+use crate::plot::{diverging, Picture};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::path::Path;
@@ -18,6 +24,8 @@ const LAST_DELAY: u16 = 150;
 const PER_ROW: usize = 3;
 /// Highest group timelapse [pixels; scaled down beyond].
 const GROUP_HEIGHT: usize = 1200;
+/// The same with the curvature, whose colours get lost in a small picture.
+const GROUP_HEIGHT_CURVATURE: usize = 2400;
 /// Grey levels in the palette; the rest are the drawing colours.
 const GREYS: usize = 128;
 const ACCENTS: [[u8; 3]; 5] = [RED, ORANGE, BROWN, YELLOW, CYAN];
@@ -25,10 +33,46 @@ const ACCENTS: [[u8; 3]; 5] = [RED, ORANGE, BROWN, YELLOW, CYAN];
 /// An RGB picture: width, height, pixels row by row.
 type Rgb = (usize, usize, Vec<[u8; 3]>);
 
-/// Seedling `k` in frame `f` on its clip: its midline and cut points
-/// with `midlines`, `title` on top [none: empty] after a square of its
+/// What is drawn on the plants.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Plain,
+    Midline,
+    Curvature,
+}
+
+impl Kind {
+    fn folder(self) -> &'static str {
+        match self {
+            Kind::Plain => "plain",
+            Kind::Midline => "midline",
+            Kind::Curvature => "curvature",
+        }
+    }
+
+    /// Those to write.
+    fn wanted(cfg: &PlateConfig) -> Vec<Kind> {
+        let mut v = vec![Kind::Plain];
+        if cfg.plot.timelapse_midlines {
+            v.push(Kind::Midline);
+        }
+        if cfg.plot.timelapse_curvature && cfg.bending.curvature {
+            v.push(Kind::Curvature);
+        }
+        v
+    }
+}
+
+/// The colour of curvature `v`, as in the maps.
+fn curvature_colour(v: f64, [lo, hi]: [f64; 2]) -> [u8; 3] {
+    diverging((v - lo) / (hi - lo))
+}
+
+/// Seedling `k` in frame `f` on its clip, with what `kind` draws,
+/// `title` on top [none: empty] after a square of its
 /// group's colour [`swatch`].
 fn seedling_frame(
+    cfg: &PlateConfig,
     r: &PlateResult,
     k: usize,
     c: &Clip,
@@ -36,14 +80,31 @@ fn seedling_frame(
     title: &str,
     fit: &str,
     swatch: Option<[u8; 3]>,
-    midlines: bool,
+    kind: Kind,
 ) -> Result<Rgb> {
     let mut pic = Picture::new(c.w, c.h)?;
     if !c.frames[f].is_empty() {
         pic.grey(0, 0, c.w, c.h, &c.frames[f]);
     }
     let at = |q: [f64; 2]| ((q[1] - c.x0) * c.scale, (q[0] - c.y0) * c.scale);
-    match r.tracks[k].frames[f].as_ref().filter(|_| midlines) {
+    match r.tracks[k].frames[f].as_ref() {
+        _ if kind == Kind::Plain => {}
+        Some(d) if kind == Kind::Curvature => {
+            let ppm = cfg.detection.pix_per_mm;
+            let base_up: Vec<[f64; 2]> = d.path.iter().rev().map(|q| [q[1], q[0]]).collect();
+            // None: too short to have a curvature
+            let line = curvature_along(&base_up, &cfg.bending, ppm).unwrap_or_default();
+            let pts: Vec<([f64; 2], [u8; 3])> = line
+                .iter()
+                .map(|&([x, y], v)| {
+                    let (x, y) = at([y, x]);
+                    ([x, y], curvature_colour(v, cfg.plot.curvature_range))
+                })
+                .collect();
+            // Wide enough to see its colours
+            let width = (cfg.plot.timelapse_curvature_mm * ppm * c.scale).max(2.0);
+            pic.band(&pts, width, 1.0);
+        }
         Some(d) => {
             let pts: Vec<[f64; 2]> = d
                 .path
@@ -53,7 +114,8 @@ fn seedling_frame(
                     [x, y]
                 })
                 .collect();
-            pic.polyline(&pts, 2.0, colour(&r.uses[k]));
+            let c = overview_colour(cfg, &r.uses[k], r.tracks[k].number);
+            midline(&mut pic, &pts, 2.0, c, None);
             for cut in [d.top_cut, d.bottom_cut].iter().flatten() {
                 if cut.carried_from.is_some() {
                     pic.ring(at(cut.at), 3.5, 1.5, CYAN);
@@ -64,8 +126,7 @@ fn seedling_frame(
                 }
             }
         }
-        None if midlines => pic.label("not found", 6.0, c.h as f64 - 24.0, 16.0, WHITE),
-        None => {}
+        None => pic.label("not found", 6.0, c.h as f64 - 24.0, 16.0, WHITE),
     }
     if !title.is_empty() {
         heading(&mut pic, title, fit, swatch, 18.0, YELLOW);
@@ -155,6 +216,35 @@ fn index(p: [u8; 3], acc: &[[u8; 3]]) -> u8 {
     (GREYS + k) as u8
 }
 
+/// The drawing colours of a curvature GIF: its scale, also darker for the
+/// edge of the line, and the text's, a group's colour and white.
+fn curvature_accents(extra: Option<[u8; 3]>) -> Vec<[u8; 3]> {
+    const STEPS: usize = 31;
+    let dark = |c: [u8; 3], f: f64| c.map(|v| (v as f64 * f).round() as u8);
+    let scale = (0..STEPS).map(|i| diverging(i as f64 / (STEPS - 1) as f64));
+    let mut v: Vec<[u8; 3]> = (scale.chain([YELLOW]))
+        .flat_map(|c| [1.0, 0.65, 0.35].map(|f| dark(c, f)))
+        .collect();
+    v.extend(extra);
+    v.push(WHITE);
+    v
+}
+
+/// The palette index of a pixel of a curvature GIF, whose pale colours
+/// count: the nearest of all, grey ones as in the others.
+fn nearest(p: [u8; 3], pal: &[u8]) -> u8 {
+    if p[0] == p[1] && p[1] == p[2] {
+        return index(p, &[]);
+    }
+    let d = |c: &[u8]| {
+        (0..3)
+            .map(|i| (p[i] as i32 - c[i] as i32).pow(2))
+            .sum::<i32>()
+    };
+    let k = pal.chunks(3).enumerate().min_by_key(|(_, c)| d(c));
+    k.map_or(0, |(k, _)| k as u8)
+}
+
 fn palette(acc: &[[u8; 3]]) -> Vec<u8> {
     let mut pal = Vec::with_capacity(3 * (GREYS + acc.len()));
     for i in 0..GREYS {
@@ -168,18 +258,27 @@ fn palette(acc: &[[u8; 3]]) -> Vec<u8> {
 }
 
 /// Write the frames as a GIF, `extra`: a group's colour in them.
-fn save_gif(path: &Path, frames: &[Rgb], extra: Option<[u8; 3]>) -> Result<()> {
+fn save_gif(path: &Path, frames: &[Rgb], extra: Option<[u8; 3]>, kind: Kind) -> Result<()> {
     let (w, h) = (frames[0].0, frames[0].1);
     let file = std::io::BufWriter::new(
         std::fs::File::create(path)
             .with_context(|| format!("could not write {}", path.display()))?,
     );
-    let acc = accents(extra);
+    let curved = kind == Kind::Curvature;
+    let acc = if curved {
+        curvature_accents(extra)
+    } else {
+        accents(extra)
+    };
     let pal = palette(&acc);
     let mut enc = gif::Encoder::new(file, w as u16, h as u16, &pal)?;
     enc.set_repeat(gif::Repeat::Infinite)?;
     for (i, (fw, fh, px)) in frames.iter().enumerate() {
-        let buf: Vec<u8> = px.iter().map(|&p| index(p, &acc)).collect();
+        let buf: Vec<u8> = if curved {
+            px.iter().map(|&p| nearest(p, &pal)).collect()
+        } else {
+            px.iter().map(|&p| index(p, &acc)).collect()
+        };
         let mut fr = gif::Frame::from_indexed_pixels(*fw as u16, *fh as u16, buf, None);
         fr.delay = if i + 1 == frames.len() {
             LAST_DELAY
@@ -214,6 +313,58 @@ fn shrink((w, h, px): Rgb, k: usize) -> Rgb {
     (nw, nh, out)
 }
 
+/// The picture with the scale of the curvature colours on its right.
+fn with_scale((w, h, px): Rgb, range: [f64; 2]) -> Result<Rgb> {
+    const SIZE: f32 = 14.0;
+    const BAR: usize = 12;
+    const UNIT: &str = "deg/mm";
+    let [lo, hi] = range;
+    let mut marks = vec![(hi, 0.0), (lo, 1.0)];
+    if lo < 0.0 && hi > 0.0 {
+        marks.push((0.0, hi / (hi - lo)));
+    }
+    let name = |v: f64| {
+        let s = crate::plot::label(v);
+        if v > 0.0 {
+            format!("+{s}")
+        } else {
+            s
+        }
+    };
+    let probe = Picture::new(1, 1)?;
+    let cap = probe.cap_height(SIZE);
+    let widest = marks
+        .iter()
+        .map(|m| BAR as f64 + 6.0 + probe.text_width(&name(m.0), SIZE))
+        .fold(probe.text_width(UNIT, SIZE), f64::max);
+    let side = widest.ceil() as usize + 14;
+    let mut pic = Picture::new(side, h)?;
+    let (x, y) = (8usize, 12usize);
+    let bar = h.saturating_sub(y + 34).clamp(1, 160);
+    for i in 0..bar {
+        let t = 1.0 - i as f64 / (bar - 1).max(1) as f64;
+        if y + i < h {
+            pic.rect(x, y + i, BAR, 1, diverging(t));
+        }
+    }
+    for (i, &(v, t)) in marks.iter().enumerate() {
+        let my = t * (bar - 1) as f64;
+        // 0 only where it does not cover the ends
+        if i == 2 && my.min(bar as f64 - my) < cap + 6.0 {
+            continue;
+        }
+        let tx = (x + BAR) as f64 + 6.0;
+        pic.label(&name(v), tx, y as f64 + my - cap / 2.0, SIZE, WHITE);
+    }
+    pic.label(UNIT, x as f64, (y + bar) as f64 + 12.0, SIZE, WHITE);
+    let mut out = Vec::with_capacity((w + side) * h);
+    for r in 0..h {
+        out.extend_from_slice(&px[r * w..(r + 1) * w]);
+        out.extend_from_slice(&pic.pixels()[r * side..(r + 1) * side]);
+    }
+    Ok((w + side, h, out))
+}
+
 /// File name part of a group name: letters, digits, '-' and '_'.
 fn file_part(s: &str) -> String {
     s.chars()
@@ -231,12 +382,26 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
     if !r.clips.iter().any(|c| c.is_some()) {
         return Ok(());
     }
-    let td = dir.join("timelapse");
-    std::fs::create_dir_all(&td)?;
+    for kind in Kind::wanted(cfg) {
+        let td = dir.join("timelapse").join(kind.folder());
+        std::fs::create_dir_all(&td)?;
+        write_kind(cfg, r, &td, kind)?;
+    }
+    Ok(())
+}
+
+fn write_kind(cfg: &PlateConfig, r: &PlateResult, td: &Path, kind: Kind) -> Result<()> {
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     let hour = |f: usize| crate::plot::label(f as f64 * hpf);
-    let (midlines, labels) = (cfg.plot.timelapse_midlines, cfg.plot.timelapse_labels);
+    let labels = cfg.plot.timelapse_labels;
+    let finish = |p: Rgb| {
+        if labels && kind == Kind::Curvature {
+            with_scale(p, cfg.plot.curvature_range)
+        } else {
+            Ok(p)
+        }
+    };
     let digits = r
         .tracks
         .iter()
@@ -265,13 +430,16 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                 } else {
                     String::new()
                 };
-                seedling_frame(r, k, c, f, &title, &fit, swatch, midlines)
+                finish(seedling_frame(
+                    cfg, r, k, c, f, &title, &fit, swatch, kind,
+                )?)
             })
             .collect::<Result<Vec<_>>>()?;
         save_gif(
             &td.join(format!("seedling_{n:0digits$}.gif")),
             &frames,
             swatch,
+            kind,
         )
     })?;
     // Groups: the seedlings side by side, up to PER_ROW a row
@@ -318,7 +486,10 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
             0
         };
         let h = head + rows * ch + (rows - 1) * gap;
-        let k_shrink = h.div_ceil(GROUP_HEIGHT);
+        let k_shrink = h.div_ceil(match kind {
+            Kind::Curvature => GROUP_HEIGHT_CURVATURE,
+            _ => GROUP_HEIGHT,
+        });
         let frames = (0..nf)
             .into_par_iter()
             .map(|f| -> Result<Rgb> {
@@ -330,7 +501,8 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                     } else {
                         String::new()
                     };
-                    let (tw, th, tp) = seedling_frame(r, k, c, f, &title, &title, None, midlines)?;
+                    let (tw, th, tp) =
+                        seedling_frame(cfg, r, k, c, f, &title, &title, None, kind)?;
                     let x0 = (i % PER_ROW) * (cw + gap) + (cw - tw) / 2;
                     let y0 = head + (i / PER_ROW) * (ch + gap) + (ch - th) / 2;
                     for y in 0..th {
@@ -343,13 +515,14 @@ pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
                     heading(&mut pic, &header(f), &header(nf - 1), Some(gc), 20.0, WHITE);
                     px[..w * head].copy_from_slice(pic.pixels());
                 }
-                Ok(shrink((w, h, px), k_shrink))
+                finish(shrink((w, h, px), k_shrink))
             })
             .collect::<Result<Vec<_>>>()?;
         save_gif(
             &td.join(format!("group_{}.gif", file_part(name))),
             &frames,
             Some(gc),
+            kind,
         )?;
     }
     Ok(())
@@ -392,6 +565,60 @@ mod tests {
         assert_eq!((w, h), (2, 1));
         assert_eq!(px[0], [150, 0, 0]);
         assert_eq!(file_part("Col 0/a"), "Col_0_a");
+    }
+
+    #[test]
+    fn which_gifs() {
+        let names = |s: &str| {
+            let c = PlateConfig::parse(s).unwrap();
+            Kind::wanted(&c).iter().map(|k| k.folder()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(""), ["plain"]);
+        let both = "[plot]\ntimelapse_midlines = true\ntimelapse_curvature = true\n";
+        assert_eq!(names(both), ["plain", "midline", "curvature"]);
+        // Not where the curvature is not measured
+        assert_eq!(
+            names(&format!("{both}[bending]\ncurvature = false\n")),
+            ["plain", "midline"]
+        );
+        for w in ["0.0", "-1.0", "nan", "inf"] {
+            let s = format!("[plot]\ntimelapse_curvature_mm = {w}\n");
+            assert!(PlateConfig::parse(&s).is_err(), "{w}");
+        }
+    }
+
+    #[test]
+    fn curvature_colours_are_kept() {
+        let pal = palette(&curvature_accents(Some([204, 121, 167])));
+        assert!(pal.len() <= 3 * 256);
+        let kept = |c: [u8; 3]| {
+            let i = 3 * nearest(c, &pal) as usize;
+            (0..3).map(|k| c[k].abs_diff(pal[i + k])).max().unwrap()
+        };
+        // Also the pale ones, which the other GIFs would make grey
+        for i in 0..=100 {
+            let c = curvature_colour(-60.0 + 1.2 * i as f64, [-60.0, 60.0]);
+            assert!(kept(c) <= 9, "{i}: {c:?} {}", kept(c));
+        }
+        assert_eq!(kept([204, 121, 167]), 0);
+        assert_eq!(kept(YELLOW), 0);
+        assert!(kept([77, 77, 77]) <= 1);
+    }
+
+    #[test]
+    fn scale_on_the_right() {
+        let grey = |w: usize, h: usize| (w, h, vec![[50u8; 3]; w * h]);
+        for h in [20, 60, 360] {
+            for range in [[-60.0, 60.0], [0.0, 60.0], [-1.0, 100.0]] {
+                let (w, h2, px) = with_scale(grey(30, h), range).unwrap();
+                assert!(h2 == h && w > 60 && px.len() == w * h);
+                assert_eq!(px[29], [50; 3]);
+            }
+        }
+        // Strongest positive curvature on top
+        let (w, _, px) = with_scale(grey(30, 360), [-60.0, 60.0]).unwrap();
+        assert_eq!(px[12 * w + 30 + 10], diverging(1.0));
+        assert_eq!(px[171 * w + 30 + 10], diverging(0.0));
     }
 
     #[test]

@@ -75,8 +75,8 @@ pub struct Setting {
     pub text: &'static str,
     /// The longer explanation
     pub more: &'static str,
-    /// Used only while this yes/no setting is on
-    pub needs: Option<(&'static str, &'static str)>,
+    /// Used only while these yes/no settings are on
+    pub needs: &'static [(&'static str, &'static str)],
     /// Numbers and ranges in rising order; of yes and no the default first
     pub cases: &'static [Case],
     pub draw: fn(&Pic, &Val),
@@ -104,7 +104,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "How clearly a line must stand out from the background to count as a seedling.",
                 more: "Every line is compared with the typical one in the same photo. 0.5 means: at least half as clear. Lower it when faint seedlings are missing, raise it when scratches or shadows get a number.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(0.2), "Faint seedlings are found, but so are scratches and shadows."),
                     Case(Num(0.5), "The faint seedling is found, the scratch is not."),
@@ -119,7 +119,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "How much a spot must look like a thin bright line to start a seedling there. Higher is stricter.",
                 more: "The program first looks for thin bright lines everywhere. At 97, only the 3 % of the photo that look most like a line can start a seedling. Lower it when whole seedlings are missing, raise it when background stripes or dirt are picked up.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(90.0), "Background stripes are taken for seedlings."),
                     Case(Num(97.0), "The faint seedling is found, the stripes are not."),
@@ -134,7 +134,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Lines shorter than this are ignored.",
                 more: "Keeps out dirt and pieces of seed coat. Set it below the length of your shortest seedling in the first photo, when they are smallest.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(0.5), "Dirt is taken for a seedling."),
                     Case(Num(2.0), "Both seedlings are found, the dirt is not."),
@@ -149,7 +149,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "The same measure for the rest of the line, once it has started. At most as high as Line strength.",
                 more: "A stem is often fainter in places. This lower limit lets the line go on through them. Lower it when lines break off at faint spots, raise it when lines run on into scratches or a neighbour.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(80.0), "The line also takes in a scratch that touches the stem."),
                     Case(Num(93.0), "The line runs through the faint spot."),
@@ -164,7 +164,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Lines wider than this are ignored: they are blurred reflections, not seedlings.",
                 more: "Compared with the typical width in the same photo. Raise it when thick seedlings are missing, lower it when blurred shadows get a number.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(1.1), "A thicker seedling is ignored too."),
                     Case(Num(1.6), "Both seedlings are found, the blurred shadow is not."),
@@ -179,7 +179,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Lines this close to the edges of the photo are ignored: they are the rim of the plate.",
                 more: "A fraction of the photo's width: 0.03 is 3 %. Raise it when the rim gets a number, lower it when seedlings close to the edge are missing.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(0.0), "The rim of the plate is taken for a seedling."),
                     Case(Num(0.03), "The rim is ignored, both seedlings are found."),
@@ -200,7 +200,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Where a seedling was not found in a photo, or only part of it, look for it along its line in the neighbouring photo.",
                 more: "Closes most gaps. A line found this way counts like any other. Where nothing is found either, the app suggests a line for you to check.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "The faint seedling is found in hour 5 too."),
                     Case(Yes(false), "Hour 5 stays a gap."),
@@ -214,7 +214,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "How far a seedling may move from one photo to the next and still be the same one.",
                 more: "The dashed line is where the seedling was in the photo before, the blue area how far it may have moved. Raise it when the plate or camera shifted, or the seedlings bend fast. Keep it below the distance between neighbours.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(5.0), "Moved too far: the seedlings are not recognised."),
                     Case(Num(20.0), "Each seedling keeps its number."),
@@ -229,7 +229,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "A seedling must be found in at least this part of the photos, else it is dropped.",
                 more: "0.5 is half of the photos. The example shows three seedlings [rows] in eight photos: found in all, in five, and in one. Counted before the program looks again where one is missing.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Num(0.1), "All are kept, also the one seen only once [often dirt]."),
                     Case(Num(0.5), "The one seen only once is dropped."),
@@ -250,7 +250,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "End each line where the hypocotyl meets the root [the seed coat, or where the line gets thinner].",
                 more: "Lengths, growth and curvature then cover the hypocotyl only. You can move every cut point by hand in the photo.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "The line ends where the root begins."),
                     Case(Yes(false), "The line runs on along the root: lengths are too long."),
@@ -264,7 +264,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Start each line at the top of the hypocotyl, not in the cotyledons.",
                 more: "Tip angles and distances are measured from the start of the line, so they are off when it starts in a cotyledon.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "The line starts below the cotyledons."),
                     Case(Yes(false), "The line can run on into a cotyledon."),
@@ -278,7 +278,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Use a cut point you corrected in the neighbouring photos too, until the automatic one is right again.",
                 more: "Saves correcting the same point in every photo. Carried from photo to photo until the automatic point is within 1 mm. Carried-over points get a cyan ring.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "One correction [hour 23] also fixes hours 21 and 22."),
                     Case(Yes(false), "Only hour 23 is fixed."),
@@ -292,7 +292,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Follow the line past its end where the top is faint and strongly bent.",
                 more: "Off by default: it often runs on into the cotyledons, which makes tip angles and growth less exact.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(false), "The line ends where the bent top gets faint."),
                     Case(Yes(true), "The line follows the bend to the end."),
@@ -306,7 +306,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "How clear a faint top must be to be followed. Higher stops sooner.",
                 more: "Raise it when lines run on into the cotyledons or the background, lower it when they stop before the top.",
-                needs: Some(("detection", "extend_apex")),
+                needs: &[("detection", "extend_apex")],
                 cases: &[
                     Case(Num(0.2), "The line runs on into the cotyledons."),
                     Case(Num(0.7), "The line ends at the cotyledons."),
@@ -327,7 +327,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Measure how fast each part of the hypocotyl grows [velocity and REGR].",
                 more: "Follows the fine marks on the stem from photo to photo. Switch it off when only the bending matters: the analysis is faster then.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "Growth along the hypocotyl, from the marks on it."),
                     Case(Yes(false), "No growth tables and graphs."),
@@ -341,7 +341,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "How far apart the two photos are that growth is measured from.",
                 more: "In a short time the marks hardly move, so the measurement is noisy. Over a long time it is smoother, but changes in between are averaged out. Fast growers use less by themselves. Must be shorter than the whole series.",
-                needs: Some(("growth", "regr")),
+                needs: &[("growth", "regr")],
                 cases: &[
                     Case(Num(1.0), "Little growth to measure: noisy."),
                     Case(Num(4.0), "Clear, and still in detail."),
@@ -356,7 +356,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "How far down from the apex growth is measured.",
                 more: "The growth zone is near the top; further down hardly anything grows. The measured part should reach a bit past the growth zone, so that the curve levels off.",
-                needs: Some(("growth", "regr")),
+                needs: &[("growth", "regr")],
                 cases: &[
                     Case(Num(4.0), "May end inside the growth zone."),
                     Case(Num(12.0), "The growth zone and some of the part below."),
@@ -371,7 +371,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Lay a smooth curve through the velocity along the hypocotyl.",
                 more: "Gives one set of numbers per seedling and group [fits.csv: fastest growth, where it is, how long the growth zone is], so they can be compared.",
-                needs: Some(("growth", "regr")),
+                needs: &[("growth", "regr")],
                 cases: &[
                     Case(Yes(true), "Measured [blue] and fitted [red]."),
                     Case(Yes(false), "Measured only."),
@@ -385,7 +385,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Makes the fitted growth curve start low at the apex. 1: no limit.",
                 more: "Velocity is how fast a spot moves away from the apex, so it is near 0 at the very top. On plates it can only be measured from about 0.7 mm below. A low limit forces the curve down at the top, away from what was measured.",
-                needs: Some(("fit", "velocity")),
+                needs: &[("fit", "velocity")],
                 cases: &[
                     Case(Num(0.1), "The curve [red] is forced to start low."),
                     Case(Num(1.0), "The curve follows what is measured [blue]."),
@@ -405,7 +405,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Bending to this side of the photo counts as positive, e.g. the side the light comes from.",
                 more: "Only changes the sign of tip angles and curvature.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Right(false), "Leaning to the left is positive."),
                     Case(Right(true), "Leaning to the right is positive."),
@@ -419,7 +419,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Measure how far the top of the hypocotyl leans away from straight up.",
                 more: "Taken from the straight part just below the hook, in every photo.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "The angle between straight up and the stem."),
                     Case(Yes(false), "No tip angle tables and graphs."),
@@ -433,7 +433,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Measure where along the hypocotyl it bends, and how strongly.",
                 more: "Gives the curvature maps: hours to the right, distance from the apex down.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "Coloured where the stem bends."),
                     Case(Yes(false), "No curvature maps."),
@@ -447,7 +447,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Leaves out the bent hook at the very top.",
                 more: "The blue part is what the tip angle [thin line] is measured from. Raise it when the hook is longer.",
-                needs: Some(("bending", "tip_angle")),
+                needs: &[("bending", "tip_angle")],
                 cases: &[
                     Case(Num(0.0), "Measures the hook, not the stem."),
                     Case(Num(0.5), "Just below the hook."),
@@ -462,7 +462,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "How long the part is that the tip angle is measured from.",
                 more: "The blue part in the pictures. Short parts react to every wobble of the line, long ones average the bend away.",
-                needs: Some(("bending", "tip_angle")),
+                needs: &[("bending", "tip_angle")],
                 cases: &[
                     Case(Num(0.1), "Very short: noisy."),
                     Case(Num(0.5), "The straight part below the hook."),
@@ -477,7 +477,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Lay an S-shaped curve through the tip angle over time.",
                 more: "Prism's 4PL curve. Gives bottom, top, EC50 [the hour half of the bending is done], hillslope and R2 for each seedling and group [fits.csv].",
-                needs: Some(("bending", "tip_angle")),
+                needs: &[("bending", "tip_angle")],
                 cases: &[
                     Case(Yes(true), "Measured [blue] and fitted [red]."),
                     Case(Yes(false), "Measured only."),
@@ -491,7 +491,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Evens out small wobbles of the line. 0: none.",
                 more: "The chart shows the curvature along one stem. Too much smoothing also flattens the real bend.",
-                needs: Some(("bending", "curvature")),
+                needs: &[("bending", "curvature")],
                 cases: &[
                     Case(Num(0.0), "Every wobble shows."),
                     Case(Num(0.1), "Smaller wobbles, the bend is clear."),
@@ -506,7 +506,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Average the curvature maps over this many photos. 1: none.",
                 more: "Hours run to the right in the map. Averaging makes noisy maps easier to read, but blurs when the bending starts.",
-                needs: Some(("bending", "curvature")),
+                needs: &[("bending", "curvature")],
                 cases: &[
                     Case(Num(1.0), "Each hour as measured."),
                     Case(Num(7.0), "Smoother, but less exact in time."),
@@ -520,7 +520,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "How finely the curvature maps are divided from the apex down.",
                 more: "Only the number of rows in the maps and tables. More rows do not add detail, only larger tables.",
-                needs: Some(("bending", "curvature")),
+                needs: &[("bending", "curvature")],
                 cases: &[
                     Case(Num(20.0), "Coarse steps."),
                     Case(Num(200.0), "Fine."),
@@ -540,8 +540,8 @@ pub const SECTIONS: &[Section] = &[
                 kind: YesNo,
                 advanced: false,
                 text: "An animated picture [GIF] of every seedling and every group.",
-                more: "Saved in results/timelapse. Without them the analysis is faster.",
-                needs: None,
+                more: "Saved in results/timelapse/plain. Without them the analysis is faster.",
+                needs: &[],
                 cases: &[
                     Case(Yes(true), "One GIF per seedling and per group."),
                     Case(Yes(false), "None."),
@@ -553,14 +553,47 @@ pub const SECTIONS: &[Section] = &[
                 name: "Lines in the timelapses",
                 kind: YesNo,
                 advanced: false,
-                text: "Draw the measured line and its cut points on the timelapses.",
-                more: "Useful to check the analysis; without them the seedling itself is easier to see.",
-                needs: Some(("plot", "timelapse")),
+                text: "Also make a GIF of each with the measured line and its cut points.",
+                more: "Useful to check the analysis. Saved in results/timelapse/midline, beside the plain ones.",
+                needs: &[("plot", "timelapse")],
                 cases: &[
-                    Case(Yes(false), "Only the seedling."),
-                    Case(Yes(true), "With the line and cut points."),
+                    Case(Yes(false), "Only the plain GIF."),
+                    Case(Yes(true), "One more with the line and cut points."),
                 ],
                 draw: fig::timelapse_midlines,
+            },
+            Setting {
+                at: ("plot", "timelapse_curvature"),
+                name: "Curvature in the timelapses",
+                kind: YesNo,
+                advanced: false,
+                text: "Also make a GIF of each with a line in the colours of the curvature.",
+                more: "Red where it bends to the positive side, blue to the other, white where it is straight. Saved in results/timelapse/curvature, beside the plain ones.",
+                needs: &[("plot", "timelapse"), ("bending", "curvature")],
+                cases: &[
+                    Case(Yes(false), "Only the plain GIF."),
+                    Case(Yes(true), "One more, coloured where the stem bends."),
+                ],
+                draw: fig::timelapse_curvature,
+            },
+            Setting {
+                at: ("plot", "timelapse_curvature_mm"),
+                name: "Width of the curvature line",
+                kind: Number("mm", 0.05, 2.0, 2),
+                advanced: false,
+                text: "How wide the coloured line in the curvature timelapses is.",
+                more: "Only changes the picture, not the numbers. A stem is about 0.3 to 0.4 mm wide.",
+                needs: &[
+                    ("plot", "timelapse"),
+                    ("bending", "curvature"),
+                    ("plot", "timelapse_curvature"),
+                ],
+                cases: &[
+                    Case(Num(0.1), "Most of the stem shows, the colours are small."),
+                    Case(Num(0.2), "Clear colours, the edges of the stem still show."),
+                    Case(Num(0.35), "Covers the stem: strongest colours."),
+                ],
+                draw: fig::timelapse_curvature_mm,
             },
             Setting {
                 at: ("plot", "timelapse_labels"),
@@ -569,7 +602,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "Write the seedling's number, the hour and the group's name on the timelapses.",
                 more: "Switch them off for a talk or a figure where you add your own text.",
-                needs: Some(("plot", "timelapse")),
+                needs: &[("plot", "timelapse")],
                 cases: &[
                     Case(Yes(true), "With number and hour."),
                     Case(Yes(false), "Without any text."),
@@ -583,7 +616,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: false,
                 text: "The values shown in the darkest blue and the darkest red.",
                 more: "Only changes the picture, not the numbers. Use the same range for all plates you want to compare.",
-                needs: Some(("growth", "regr")),
+                needs: &[("growth", "regr")],
                 cases: &[
                     Case(Range([0.0, 0.2]), "Most is red: strong and very strong growth look the same."),
                     Case(Range([0.0, 0.6]), "The growth zone stands out."),
@@ -593,12 +626,12 @@ pub const SECTIONS: &[Section] = &[
             },
             Setting {
                 at: ("plot", "curvature_range"),
-                name: "Colours of the curvature maps",
+                name: "Colours of the curvature",
                 kind: Span("deg per mm", -10000.0, 10000.0, 0),
                 advanced: true,
-                text: "The curvature shown in the strongest colours.",
+                text: "The curvature shown in the strongest colours, in the maps and the timelapses.",
                 more: "Only changes the picture, not the numbers. Use the same number below and above 0, so that no bending stays in the middle of the colours.",
-                needs: Some(("bending", "curvature")),
+                needs: &[("bending", "curvature")],
                 cases: &[
                     Case(Range([-20.0, 20.0]), "Even weak bending is in the strongest colour."),
                     Case(Range([-60.0, 60.0]), "Weak and strong bending can be told apart."),
@@ -613,7 +646,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "The smallest and largest angle on the vertical axis.",
                 more: "Chosen from the values, each graph fills its space. A fixed scale makes the graphs of several plates easy to compare.",
-                needs: Some(("bending", "tip_angle")),
+                needs: &[("bending", "tip_angle")],
                 cases: &[
                     Case(Range([0.0, 0.0]), "The curve fills the graph."),
                     Case(Range([-90.0, 90.0]), "The same scale in every graph."),
@@ -627,7 +660,7 @@ pub const SECTIONS: &[Section] = &[
                 advanced: true,
                 text: "Also save every photo with the lines and numbers drawn on it.",
                 more: "The overview always shows the first and the last photo. This adds one picture per photo in results/plots/previews.",
-                needs: None,
+                needs: &[],
                 cases: &[
                     Case(Yes(false), "The first and the last photo."),
                     Case(Yes(true), "Every photo."),
@@ -1010,7 +1043,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
     // Not at its default: highlighted [drawn once the height is known]
     let own = (!at_default(s, config)).then(|| (ui.painter().add(egui::Shape::Noop), ui.cursor().min));
     // Not used while another setting is off
-    let off = s.needs.filter(|n| {
+    let off = s.needs.iter().copied().find(|n| {
         get(config, *n).and_then(Value::as_bool) == Some(false)
     });
     let enabled = !e.running() && off.is_none();
@@ -1295,7 +1328,7 @@ mod tests {
                 YesNo => assert_eq!(i, 0, "{n}: the default first"),
                 _ => {}
             }
-            if let Some(o) = s.needs {
+            for &o in s.needs {
                 assert!(all().any(|x| x.at == o && matches!(x.kind, YesNo)), "{n}");
             }
             let texts = [n, s.text, s.more].into_iter().chain(s.cases.iter().map(|c| c.1));

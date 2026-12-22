@@ -99,7 +99,7 @@ or type the path in Terminal].
        ├── plots        overview, growth, REGR map, tip angle, curvature,
        │   │            group figures
        │   └── fits     a figure per seedling with its fits
-       └── timelapse    the GIFs
+       └── timelapse    the GIFs: plain, midline, curvature
    ```
 
    So the whole photo folder can be copied or shared: *Open experiment...*
@@ -395,8 +395,10 @@ settings...*, with drawings of what they do [the scale is in the sidebar]:
 | `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |
-| `plot.timelapse` | true | write `timelapse/`: an animated GIF per seedling and group |
-| `plot.timelapse_midlines` | false | draw the analysed midline and cut points on them |
+| `plot.timelapse` | true | write `timelapse/plain/`: an animated GIF per seedling and group |
+| `plot.timelapse_midlines` | false | also write `timelapse/midline/`: the same with the analysed midline and cut points |
+| `plot.timelapse_curvature` | false | also write `timelapse/curvature/`: the same with the curvature as a coloured line along the stem [needs `bending.curvature`] |
+| `plot.timelapse_curvature_mm` | 0.2 | width of that line [mm; a stem is about 0.3 to 0.4 mm wide] |
 | `plot.timelapse_labels` | true | write the seedling number, hour and group name on them |
 
 A seedling's growth [velocity, REGR] is left out automatically when it has
@@ -456,7 +458,9 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
 | `configuration/cut_corrections.json` | your corrections [never written by `hypophocus run`; see above] |
-| `timelapse/seedling_<n>.gif`, `timelapse/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]; `plot.timelapse_midlines = true` also draws the analysed midline and the cut points. `plot.timelapse = false` turns them off [about 10 % longer runs and 1 MB per seedling] |
+| `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = false` turns all timelapses off [about 10 % longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
+| `timelapse/midline/` | the same with the analysed midline, in its group's colour, and the cut points [`plot.timelapse_midlines = true`] |
+| `timelapse/curvature/` | the same with the midline in the colours of the curvature: red where it turns to the positive side going up, blue to the other, white where it is straight, `plot.curvature_range` being the strongest colours. Each photo as measured [`bending.smooth_frames` is for the maps only]. With labels, the scale is beside it [`plot.timelapse_curvature = true`] |
 
 ## Development
 

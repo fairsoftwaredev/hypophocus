@@ -281,12 +281,18 @@ pub struct PlatePlot {
     pub regr_range: [f64; 2],
     /// Range of the tip angle charts [degrees; [0, 0]: from the values]
     pub tip_angle_range: [f64; 2],
-    /// Colour range of the curvature map [degrees / mm]
+    /// Colour range of the curvature map and timelapses [degrees / mm]
     pub curvature_range: [f64; 2],
-    /// Write timelapse/: an animated GIF per seedling and per group
+    /// Write timelapse/plain/: an animated GIF per seedling and per group
     pub timelapse: bool,
-    /// Draw the analysed midline and the cut points on the timelapse
+    /// Also write timelapse/midline/: the same with the analysed midline
+    /// and the cut points
     pub timelapse_midlines: bool,
+    /// Also write timelapse/curvature/: the same with the midline in the
+    /// colours of the curvature [needs `bending.curvature`]
+    pub timelapse_curvature: bool,
+    /// Width of that line [mm]
+    pub timelapse_curvature_mm: f64,
     /// Write the seedling number, hour and group name on the timelapse
     pub timelapse_labels: bool,
 }
@@ -299,6 +305,8 @@ impl Default for PlatePlot {
             curvature_range: [-60.0, 60.0],
             timelapse: true,
             timelapse_midlines: false,
+            timelapse_curvature: false,
+            timelapse_curvature_mm: 0.2,
             timelapse_labels: true,
         }
     }
@@ -372,6 +380,10 @@ impl PlateConfig {
         }
         if !(cfg.fit.apex_fraction >= 0.0 && cfg.fit.apex_fraction <= 1.0) {
             bail!("fit.apex_fraction is a fraction of vmax [0 to 1; 1: no limit]");
+        }
+        let w = cfg.plot.timelapse_curvature_mm;
+        if !(w > 0.0 && w.is_finite()) {
+            bail!("plot.timelapse_curvature_mm must be more than 0");
         }
         let mut seen = std::collections::HashMap::new();
         for (name, v) in &cfg.groups.0 {

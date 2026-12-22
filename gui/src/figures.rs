@@ -730,16 +730,21 @@ pub fn tip_angle(p: &Pic, v: &Val) {
     }
 }
 
+/// A line in the colours of the curvature: straight below, turning most in
+/// the upper part.
+fn curved(p: &Pic, s: &Stem, width: f32) {
+    for i in 0..24 {
+        let t = i as f32 / 24.0;
+        let c = 0.5 + 0.5 * (-((t - 0.68) / 0.2).powi(2)).exp();
+        p.line(&s.line(t, t + 1.4 / 24.0), width, rgb(diverging(c as f64)));
+    }
+}
+
 pub fn curvature(p: &Pic, v: &Val) {
     let s = Stem { x: 95.0, y: 122.0, h: 72.0, lean: 36.0, w: 15.0, b: 1.0 };
     p.stem(&s);
     if v.yes() {
-        // Straight below, turning most in the upper part
-        for i in 0..24 {
-            let t = i as f32 / 24.0;
-            let c = 0.5 + 0.5 * (-((t - 0.68) / 0.2).powi(2)).exp();
-            p.line(&s.line(t, t + 1.4 / 24.0), 10.0, rgb(diverging(c as f64)));
-        }
+        curved(p, &s, 10.0);
         p.map((200.0, 32.0), (212.0, 138.0), 1, 40, |_, j| {
             rgb(diverging(1.0 - j as f64 / 39.0))
         });
@@ -967,6 +972,19 @@ pub fn timelapse_midlines(p: &Pic, v: &Val) {
     if v.yes() {
         p.midline(&s);
     }
+}
+
+pub fn timelapse_curvature(p: &Pic, v: &Val) {
+    let s = clip_large(p);
+    if v.yes() {
+        curved(p, &s, 7.0);
+    }
+}
+
+pub fn timelapse_curvature_mm(p: &Pic, v: &Val) {
+    let s = clip_large(p);
+    // The stem is 0.35 mm wide
+    curved(p, &s, s.w * v.num() as f32 / 0.35);
 }
 
 pub fn timelapse_labels(p: &Pic, v: &Val) {
