@@ -3,6 +3,7 @@
 
 use crate::data::{Cuts, Loader, Textures};
 use crate::experiments::{self, Settings};
+use crate::look;
 use crate::seedlings::{self, Fields, Level, Picked};
 use crate::settings;
 use crate::viewer::{self, View};
@@ -23,6 +24,8 @@ pub struct App {
     confirm_clear_all: bool,
     /// Height of the analysis at the bottom of the sidebar [last frame]
     analysis_height: f32,
+    /// Light, dark or like the system
+    appearance: egui::ThemePreference,
     /// Whether a value or text was being typed in the last frame
     typing: bool,
 }
@@ -103,6 +106,7 @@ pub struct Experiment {
 impl App {
     pub fn new(base: PathBuf) -> Self {
         let experiments = experiments::list(&base);
+        let appearance = experiments::read_appearance(&base);
         App {
             base,
             experiments,
@@ -112,6 +116,7 @@ impl App {
             exp: None,
             confirm_clear_all: false,
             analysis_height: 150.0,
+            appearance,
             typing: false,
         }
     }
@@ -559,6 +564,9 @@ impl App {
     /// The whole window [also used by the screenshot tests].
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if ctx.options(|o| o.theme_preference) != self.appearance {
+            ctx.set_theme(self.appearance);
+        }
         // Escape: no seedling selected. Checked before anything is drawn,
         // so an Escape that closes a menu [still open from the last frame]
         // or leaves a text field [egui has taken its focus away by now]
@@ -581,9 +589,15 @@ impl App {
             .size_range(240.0..=520.0)
             .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(10)))
             .show(ui, |ui| self.sidebar(ui, &ctx));
+        let on_settings = self.exp.as_ref().is_some_and(|e| e.settings_screen.is_some());
+        let back = if on_settings { look::page(ui) } else { egui::Color32::from_gray(20) };
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(egui::Color32::from_gray(20)))
-            .show(ui, |ui| match &mut self.exp {
+            .frame(egui::Frame::NONE.fill(back))
+            .show(ui, |ui| {
+                if !on_settings {
+                    look::always_dark(ui);
+                }
+                match &mut self.exp {
                 None => {
                     ui.centered_and_justified(|ui| {
                         ui.label(
@@ -599,6 +613,7 @@ impl App {
                 }
                 Some(e) if e.settings_screen.is_some() => settings::show(ui, e),
                 Some(e) => viewer::show(ui, e),
+                }
             });
         self.typing = ctx.text_edit_focused();
     }
@@ -644,10 +659,30 @@ impl App {
         }
     }
 
+    /// Light, dark or like the system.
+    fn appearance_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Appearance", |ui| {
+            for (a, name, _) in look::CHOICES {
+                if ui.radio(self.appearance == a, name).clicked() {
+                    self.appearance = a;
+                    ui.ctx().set_theme(a);
+                    ui.close();
+                    // Not saved: it is asked for again next time
+                    let _ = experiments::write_appearance(&self.base, a);
+                }
+            }
+        });
+    }
+
     fn sidebar_top(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(6.0);
-            ui.heading("Experiments");
+            ui.horizontal(|ui| {
+                ui.heading("Experiments");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.appearance_menu(ui)
+                });
+            });
             ui.add_space(4.0);
             if self.experiments.is_empty() {
                 ui.label(egui::RichText::new("No experiments yet.").italics());
@@ -682,7 +717,7 @@ impl App {
                             m.toml.display()
                         ))
                         .small()
-                        .color(egui::Color32::from_rgb(230, 160, 60)),
+                        .color(look::warn(ui)),
                     )
                     .wrap(),
                 );
@@ -749,7 +784,7 @@ impl App {
             if let Some(e) = &self.new_error {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(e).color(egui::Color32::from_rgb(230, 80, 60)),
+                        egui::RichText::new(e).color(look::error(ui)),
                     )
                     .wrap(),
                 );
@@ -769,7 +804,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     ui.label(egui::RichText::new("Photos").strong());
     ui.add(egui::Label::new(egui::RichText::new(e.photos.display().to_string()).small()).wrap());
     if let Some(err) = &e.frames_error {
-        ui.colored_label(egui::Color32::from_rgb(230, 80, 60), err);
+        ui.colored_label(look::error(ui), err);
     } else if !e.frames.is_empty() {
         ui.small(format!(
             "{} photos (.{})",
@@ -808,11 +843,11 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         e.save_settings();
     }
     if let Some(err) = &e.settings_error {
-        ui.colored_label(egui::Color32::from_rgb(230, 80, 60), err);
+        ui.colored_label(look::error(ui), err);
     }
     let open = e.settings_screen.is_some();
     let r = ui
-        .add_enabled(e.config.is_some() || open, egui::Button::selectable(open, "All settings..."))
+        .add_enabled(e.config.is_some() || open, egui::Button::new("All settings...").selected(open))
         .on_hover_text(format!("Every setting explained, with examples. Saved in {}", e.toml.display()));
     if r.clicked() {
         e.settings_screen = match (&e.config, open) {
@@ -826,7 +861,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.label(
             egui::RichText::new(format!("{n} setting{s} not at the default"))
                 .small()
-                .color(settings::OWN_TEXT),
+                .color(look::own(ui)),
         );
     }
 
@@ -845,7 +880,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
             ui.label(
                 egui::RichText::new(format!("Suggested lines to check: {}", open.len()))
                     .strong()
-                    .color(viewer::SUGGESTED),
+                    .color(look::warn(ui)),
             );
             ui.small(
                 "Not detected in these photos; left out of the analysis until you accept or fix them.",
@@ -917,7 +952,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         if *confirm_clear_all {
             ui.horizontal(|ui| {
                 ui.colored_label(
-                    egui::Color32::from_rgb(230, 120, 60),
+                    look::ask(ui),
                     "Delete every correction?",
                 );
                 if ui.button("Delete").clicked() {
@@ -954,7 +989,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
 
 /// The run button's colour.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 114, 178);
-/// Hints about the analysis [changes not used yet, the tip].
+/// Frames the example picture closest to a setting.
 pub const HINT: egui::Color32 = egui::Color32::from_rgb(0, 200, 240);
 
 /// Bottom of the sidebar: status, log, the big run button and "Show results".
@@ -981,9 +1016,9 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
             ui.label("Analysing... this takes a minute or two.");
         });
     } else if e.unanalysed {
-        ui.colored_label(HINT, "Changes since the last analysis: run it to use them.");
+        ui.colored_label(look::hint(ui), "Changes since the last analysis: run it to use them.");
     } else if let Some((tip, button, frame)) = e.fast_track() {
-        ui.label(egui::RichText::new(tip).small().color(HINT));
+        ui.label(egui::RichText::new(tip).small().color(look::hint(ui)));
         // Secondary: only a frame in the colour of the run button
         let go = egui::Button::new(button)
             .fill(egui::Color32::TRANSPARENT)
@@ -1002,7 +1037,7 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
     let blocked = e.resolve_fields().1.iter().any(|n| n.level == Level::Block);
     if blocked {
         ui.colored_label(
-            egui::Color32::from_rgb(230, 80, 60),
+            look::error(ui),
             "Fix the seedlings and groups first [see above].",
         );
     }
@@ -1214,9 +1249,9 @@ fn seedling_panel(ui: &mut egui::Ui, e: &mut Experiment) {
             }
             for n in e.resolve_fields().1 {
                 let c = match n.level {
-                    Level::Block => egui::Color32::from_rgb(230, 80, 60),
-                    Level::Warn => egui::Color32::from_rgb(230, 160, 60),
-                    Level::Info => egui::Color32::from_gray(170),
+                    Level::Block => look::error(ui),
+                    Level::Warn => look::warn(ui),
+                    Level::Info => look::dim(ui),
                 };
                 let text = if n.level == Level::Block {
                     format!("{} Not saved.", n.text)

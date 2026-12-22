@@ -8,9 +8,10 @@
 //! at once, checked as `hypophocus run` checks them, so a value it would
 //! not take is never saved.
 
-use crate::app::{Experiment, HINT};
+use crate::app::Experiment;
 use crate::figures::{self as fig, Pic};
-use egui::{Color32, RichText};
+use crate::look;
+use egui::RichText;
 use hypophocus::plate::PlateConfig;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -825,14 +826,6 @@ impl Screen {
     }
 }
 
-/// The sidebar's note on settings not at their default.
-pub const OWN_TEXT: Color32 = OWN_BAR;
-const WARN: Color32 = Color32::from_rgb(230, 160, 60);
-const ERROR: Color32 = Color32::from_rgb(230, 80, 60);
-/// Behind a setting that is not at its default, and the bar on its left
-/// [the purple of the app icon: blue is for changes since the last run].
-const OWN: Color32 = Color32::from_rgb(40, 38, 66);
-const OWN_BAR: Color32 = Color32::from_rgb(140, 134, 230);
 /// How far that reaches past the texts on either side.
 const PAD: f32 = 8.0;
 /// Widths of a row's name and input.
@@ -851,6 +844,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     let Some(mut screen) = e.settings_screen.take() else {
         return;
     };
+    look::clear_widgets(ui);
     let mut close = false;
     let mut changes: Changes = Vec::new();
     top_bar(ui, e, &mut screen, &mut close, &mut changes);
@@ -858,14 +852,14 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         .inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 8 })
         .show(ui, |ui| {
             let Some(config) = &e.config else {
-                ui.colored_label(ERROR, "The settings file can't be read:");
+                ui.colored_label(look::error(ui), "The settings file can't be read:");
                 if let Some(err) = &e.settings_error {
-                    ui.colored_label(ERROR, err);
+                    ui.colored_label(look::error(ui), err);
                 }
                 return;
             };
             if let Some(err) = &screen.error {
-                ui.colored_label(ERROR, format!("Not saved: {err}"));
+                ui.colored_label(look::error(ui), format!("Not saved: {err}"));
             }
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 // Room for the highlight of a row
@@ -899,7 +893,7 @@ fn top_bar(
     let n = config.map_or(0, changed);
     let since = config.map_or(0, |c| since_last_run(c, e.last_run.as_ref()));
     egui::Frame::NONE
-        .fill(Color32::from_gray(35))
+        .fill(look::bar(ui))
         .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -921,7 +915,7 @@ fn top_bar(
                             }
                         }
                         ui.colored_label(
-                            Color32::from_rgb(230, 120, 60),
+                            look::ask(ui),
                             format!("Set {n} changed setting{} back?", if n == 1 { "" } else { "s" }),
                         );
                     } else if ui
@@ -943,14 +937,14 @@ fn top_bar(
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let title = RichText::new(format!("Settings of {}", e.name))
                             .size(16.0)
-                            .color(Color32::WHITE);
+                            .color(look::strong(ui));
                         ui.add(egui::Label::new(title).truncate());
                     });
                 });
             });
             if since > 0 && !e.running() {
                 ui.colored_label(
-                    HINT,
+                    look::hint(ui),
                     format!(
                         "{since} setting{} changed since the last analysis: re-run it to use {}.",
                         if since == 1 { "" } else { "s" },
@@ -970,7 +964,7 @@ fn section(
     changes: &mut Changes,
 ) {
     ui.add_space(6.0);
-    ui.heading(RichText::new(s.name).color(Color32::WHITE));
+    ui.heading(RichText::new(s.name).color(look::strong(ui)));
     if s.renumbers {
         // Groups and corrections go by number
         let touched = s
@@ -978,7 +972,7 @@ fn section(
             .iter()
             .any(|x| last_value(x, config, e.last_run.as_ref()).is_some());
         let by_number = e.picked != Default::default() || !e.corrections.corrections.is_empty();
-        let c = if touched && by_number { WARN } else { Color32::from_gray(150) };
+        let c = if touched && by_number { look::warn(ui) } else { look::dim(ui) };
         ui.label(
             RichText::new("These can change which number a seedling gets. After a re-run, check that your groups, selection and corrected cut points still belong to the right seedlings.")
                 .size(NOTE)
@@ -995,7 +989,7 @@ fn section(
         // Those changed since the screen was opened
         let n = more.iter().filter(|x| !at_default(x, config)).count();
         let title = if n > 0 {
-            RichText::new(format!("Advanced [{n} not at the default]")).color(OWN_BAR)
+            RichText::new(format!("Advanced [{n} not at the default]")).color(look::own(ui))
         } else {
             RichText::new("Advanced")
         };
@@ -1043,7 +1037,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
     ui.allocate_ui_with_layout(egui::vec2(left, 22.0), layout, |ui| {
         let mut label = egui::Id::NULL;
         part(ui, NAME, &mut |ui| {
-            let c = if off.is_some() { Color32::from_gray(130) } else { Color32::WHITE };
+            let c = if off.is_some() { look::dim(ui) } else { look::strong(ui) };
             label = ui.label(RichText::new(s.name).color(c)).id;
         });
         part(ui, INPUT, &mut |ui| {
@@ -1055,7 +1049,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
         });
         part(ui, 60.0, &mut |ui| {
             let d = s.default();
-            ui.label(RichText::new(format!("default {}", s.show(d))).color(Color32::from_gray(150)));
+            ui.label(RichText::new(format!("default {}", s.show(d))).color(look::dim(ui)));
             if !same(now, d) {
                 let r = ui.add_enabled(!e.running(), egui::Button::new("Reset").small());
                 r.widget_info(|| {
@@ -1067,7 +1061,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
             }
         });
     });
-    ui.label(RichText::new(s.text).color(Color32::from_gray(155)));
+    ui.label(RichText::new(s.text).color(look::dim(ui)));
     if let Some(other) = off.and_then(|n| all().find(|x| x.at == n)) {
         ui.label(RichText::new(format!("Not used: \"{}\" is off.", other.name)).size(NOTE));
     }
@@ -1075,7 +1069,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
         ui.label(
             RichText::new(format!("Changed since the last analysis [was {}].", s.show(old)))
                 .size(NOTE)
-                .color(HINT),
+                .color(look::hint(ui)),
         );
     }
     let r = egui::CollapsingHeader::new("Example")
@@ -1093,8 +1087,8 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
         ui.painter().set(
             at,
             egui::Shape::Vec(vec![
-                egui::Shape::rect_filled(rect, 0.0, OWN),
-                egui::Shape::rect_filled(bar, 0.0, OWN_BAR),
+                egui::Shape::rect_filled(rect, 0.0, look::own_fill(ui)),
+                egui::Shape::rect_filled(bar, 0.0, look::own(ui)),
             ]),
         );
     }
@@ -1153,7 +1147,7 @@ fn input(
         let x = number(ui, a, lo, b - step, d);
         ui.label("to");
         let y = number(ui, b, a + step, hi, d);
-        ui.colored_label(Color32::from_gray(150), unit);
+        ui.colored_label(look::dim(ui), unit);
         (x.is_some() || y.is_some()).then(|| {
             Value::from(vec![float(x.unwrap_or(a)), float(y.unwrap_or(b))])
         })
@@ -1172,7 +1166,7 @@ fn input(
                 _ => {}
             }
             let v = number(ui, now.as_f64().unwrap_or(0.0), lo, hi, d);
-            ui.colored_label(Color32::from_gray(150), unit);
+            ui.colored_label(look::dim(ui), unit);
             // Whole numbers only where hypophocus wants them [counts]
             v.map(|v| {
                 if s.default().is_u64() {
@@ -1234,15 +1228,15 @@ fn example(ui: &mut egui::Ui, s: &Setting, now: &Value) {
                 if ui.is_rect_visible(rect) {
                     (s.draw)(&Pic::new(ui.painter(), rect.shrink(2.0), i == near), &c.0);
                 }
-                ui.label(RichText::new(title).color(Color32::WHITE));
-                ui.label(RichText::new(c.1).size(NOTE).color(Color32::from_gray(165)));
+                ui.label(RichText::new(title).color(look::strong(ui)));
+                ui.label(RichText::new(c.1).size(NOTE).color(look::dim(ui)));
                 if i == near {
                     let t = if c.0 == v {
                         "Your setting".to_string()
                     } else {
                         format!("Closest to yours [{}]", s.show(now))
                     };
-                    ui.label(RichText::new(t).size(NOTE).color(HINT));
+                    ui.label(RichText::new(t).size(NOTE).color(look::hint(ui)));
                 }
             });
         }

@@ -614,6 +614,7 @@ fn suggestion_popup(
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ui.ctx(), |ui| {
+            crate::look::always_dark(ui);
             egui::Frame::popup(ui.style())
                 .stroke(Stroke::new(1.5, SUGGESTED))
                 .show(ui, |ui| {

@@ -202,3 +202,26 @@ fn escape_leaves_the_field_first() {
     assert!(!is_open(&h));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Light, dark or like the system: used at once, kept for the next start
+/// and when the list of experiments changes.
+#[test]
+fn appearance_is_kept() {
+    let (mut h, toml, root) = app("look");
+    let base = root.join("app");
+    let theme = |h: &Harness<'static, App>| h.ctx.theme();
+    // Like the system, unless something else was chosen
+    for t in [egui::Theme::Light, egui::Theme::Dark] {
+        h.input_mut().system_theme = Some(t);
+        h.run_steps(3);
+        assert_eq!(theme(&h), t);
+    }
+    click(&mut h, "Appearance");
+    click(&mut h, "Light");
+    assert_eq!(theme(&h), egui::Theme::Light);
+    assert_eq!(experiments::read_appearance(&base), egui::ThemePreference::Light);
+    assert_eq!(experiments::list(&base).len(), 1);
+    experiments::forget(&base, &toml).unwrap();
+    assert_eq!(experiments::read_appearance(&base), egui::ThemePreference::Light);
+    std::fs::remove_dir_all(root).unwrap();
+}

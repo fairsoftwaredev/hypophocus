@@ -47,6 +47,9 @@ Ideas agreed on for later, and what is built of them so far.
   marked; *Restore default settings* for all of them at once. A setting
   added to `hypophocus` needs an entry in `gui/src/settings.rs` [a test
   checks it].
+- Light, dark or like the system [*Appearance* in the sidebar, saved in
+  experiments.toml]; colours in `gui/src/look.rs`, and a test checks the
+  contrast of every text in both. The photo stays on dark.
 - Renamed HypoPhocus, in a repository of its own: the command line is
   `hypophocus`, the app `hypophocus-app`. The app keeps its list in
   Documents/HypoPhocus.

@@ -4,6 +4,7 @@ pub mod app;
 pub mod data;
 pub mod experiments;
 pub mod figures;
+pub mod look;
 pub mod picker;
 pub mod platform;
 pub mod seedlings;

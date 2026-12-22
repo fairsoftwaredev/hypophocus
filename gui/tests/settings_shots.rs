@@ -4,7 +4,7 @@
 //! HYPOPHOCUS_SHOT_EXPERIMENT=<photo folder of an analysed experiment, a
 //! copy: its settings are changed> HYPOPHOCUS_SHOT_OUT=<folder for the
 //! PNGs> cargo test --release -p hypophocus-app --test settings_shots --
-//! --ignored [a debug build stops at photos larger than 2048 pixels]
+//! --ignored --test-threads=1 [a debug build stops at photos larger than 2048 pixels]
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -52,12 +52,23 @@ fn example_pictures() {
 /// The screen as the user goes through it.
 #[test]
 #[ignore]
-fn screen() {
+fn screen_dark() {
+    screen(egui::ThemePreference::Dark, "");
+}
+
+#[test]
+#[ignore]
+fn screen_light() {
+    screen(egui::ThemePreference::Light, "light_");
+}
+
+fn screen(look: egui::ThemePreference, tag: &str) {
     let var = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("set {k}")));
     let (photos, out) = (var("HYPOPHOCUS_SHOT_EXPERIMENT"), var("HYPOPHOCUS_SHOT_OUT"));
-    let base = out.join("settings_app");
+    let base = out.join(format!("settings_app{tag}"));
     let _ = std::fs::remove_dir_all(&base);
     let toml = experiments::open_existing(&base, &photos).unwrap();
+    experiments::write_appearance(&base, look).unwrap();
     let mut app = App::new(base);
     app.open(&toml);
     let mut h = Harness::builder()
@@ -75,7 +86,7 @@ fn screen() {
     let save = |h: &mut Harness<'static, App>, name: &str| {
         // Longer than a header takes to open
         h.run_steps(30);
-        let f = out.join(format!("settings_{name}.png"));
+        let f = out.join(format!("settings_{tag}{name}.png"));
         h.render().expect("render").save(&f).unwrap();
         println!("wrote {}", f.display());
     };
@@ -119,4 +130,27 @@ fn screen() {
     h.run_steps(5);
     h.get_by_label("Example: Colours of the REGR map").scroll_to_me();
     save(&mut h, "e_narrow");
+    // The photo, with a mistake in the groups and the menu open
+    h.set_size(egui::vec2(1400.0, 1000.0));
+    let picked = hypophocus_app::seedlings::Picked {
+        groups: vec![("Col-0".into(), vec![1, 999])],
+        ..Default::default()
+    };
+    experiments::write_picked(&toml, &picked).unwrap();
+    h.state_mut().open(&toml);
+    h.run_steps(3);
+    let e = h.state_mut().exp.as_mut().unwrap();
+    if let Some(&(s, f)) = e.open_suggestions().first() {
+        hypophocus_app::viewer::show_line(e, s, f);
+    }
+    for _ in 0..1000 {
+        h.run_steps(1);
+        let e = h.state().exp.as_ref().unwrap();
+        if e.textures.map.contains_key(&e.frame) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.get_by_label("Appearance").click();
+    save(&mut h, "f_photo");
 }

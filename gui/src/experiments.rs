@@ -90,6 +90,23 @@ pub fn name_of(toml: &Path) -> String {
     })
 }
 
+/// Light, dark or like the system, as chosen in the app [saved with the
+/// list of experiments].
+pub fn read_appearance(base: &Path) -> egui::ThemePreference {
+    let saved = std::fs::read_to_string(base.join(LIST))
+        .ok()
+        .and_then(|s| s.parse::<DocumentMut>().ok())
+        .and_then(|d| d.get("appearance")?.as_str().map(str::to_string));
+    crate::look::CHOICES
+        .into_iter()
+        .find(|c| saved.as_deref() == Some(c.2))
+        .map_or(egui::ThemePreference::System, |c| c.0)
+}
+
+pub fn write_appearance(base: &Path, a: egui::ThemePreference) -> Result<()> {
+    write_app_file(base, &read_list(base), a)
+}
+
 fn read_list(base: &Path) -> Vec<PathBuf> {
     std::fs::read_to_string(base.join(LIST))
         .ok()
@@ -106,6 +123,10 @@ fn read_list(base: &Path) -> Vec<PathBuf> {
 }
 
 fn write_list(base: &Path, v: &[PathBuf]) -> Result<()> {
+    write_app_file(base, v, read_appearance(base))
+}
+
+fn write_app_file(base: &Path, v: &[PathBuf], appearance: egui::ThemePreference) -> Result<()> {
     std::fs::create_dir_all(base)
         .with_context(|| format!("could not make the folder {}", base.display()))?;
     let mut doc = DocumentMut::new();
@@ -113,8 +134,12 @@ fn write_list(base: &Path, v: &[PathBuf]) -> Result<()> {
     doc["experiments"] = toml_edit::value(a);
     doc.decor_mut().set_prefix(
         "# Settings files of the experiments opened in the app [each in\n\
-         # <photo folder>/configuration/settings.toml]\n",
+         # <photo folder>/configuration/settings.toml], and the app's\n\
+         # appearance [system, light or dark]\n",
     );
+    if let Some(c) = crate::look::CHOICES.iter().find(|c| c.0 == appearance) {
+        doc["appearance"] = toml_edit::value(c.2);
+    }
     let f = base.join(LIST);
     std::fs::write(&f, doc.to_string()).with_context(|| format!("could not write {}", f.display()))
 }

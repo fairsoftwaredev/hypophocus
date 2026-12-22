@@ -107,6 +107,11 @@ or type the path in Terminal].
    or after moving it]. The app only remembers which experiments were
    opened [`Documents/HypoPhocus/experiments.toml`]; one that is not
    found any more is marked so and can be taken off the list.
+
+   *Appearance* at the top of the sidebar makes the app light or dark, or
+   lets it follow the system [the default; dark where the system does not
+   say]. It is saved in the same file, for all experiments. The photo is
+   always shown on dark.
 2. Set the scale [pixels per mm] and the hours between photos. They are
    saved in `configuration/settings.toml` at once; its other settings [and
    comments] stay as they are.

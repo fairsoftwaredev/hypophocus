@@ -117,6 +117,7 @@ fn tab_goes_top_to_bottom() {
             .unwrap_or_else(|| panic!("'{s}' not reached by Tab: {order:#?}"))
     };
     let want = [
+        "Appearance",
         "name, e.g. Doro phot1",
         "Create",
         "Open experiment...",
