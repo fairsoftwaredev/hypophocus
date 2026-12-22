@@ -22,7 +22,7 @@ path = "src/bin/hypophocus.rs"
 ab_glyph = "0.2"
 anyhow = "1"
 flate2 = "1"
-gif = "0.13"
+gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "tiff", "jpeg", "bmp"] }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
