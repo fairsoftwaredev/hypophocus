@@ -28,11 +28,14 @@ impl Gray {
     pub fn from_image(im: &crate::image::Image) -> Self {
         let (w, h) = (im.cols, im.rows);
         let mut d = vec![0.0f32; w * h];
-        for x in 0..w {
-            for y in 0..h {
-                d[y * w + x] = im.data[x * h + y] as f32;
+        d.par_chunks_mut(32 * w).enumerate().for_each(|(b, part)| {
+            for x in 0..w {
+                let c = &im.data[x * h + b * 32..];
+                for (y, row) in part.chunks_mut(w).enumerate() {
+                    row[x] = c[y] as f32;
+                }
             }
-        }
+        });
         Gray { w, h, d }
     }
 
@@ -173,12 +176,28 @@ fn correlate1d(src: &Gray, k: &[f64], axis_x: bool) -> Gray {
     if axis_x {
         out.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
             let s = &src.d[y * w..(y + 1) * w];
-            for x in 0..w {
-                let mut acc = 0.0f64;
+            // The row with its reflected borders; then term by term, which
+            // the processor does several pixels at a time
+            let ext: Vec<f64> = (-r..0)
+                .map(|x| s[reflect(x, w)])
+                .chain(s.iter().copied())
+                .chain((0..r).map(|x| s[reflect(w as i64 + x, w)]))
+                .map(f64::from)
+                .collect();
+            const PART: usize = 256;
+            let mut acc = [0.0f64; PART];
+            for (b, part) in row.chunks_mut(PART).enumerate() {
+                let acc = &mut acc[..part.len()];
+                acc.fill(0.0);
                 for (j, kv) in k.iter().enumerate() {
-                    acc += kv * s[reflect(x as i64 + j as i64 - r, w)] as f64;
+                    let e = &ext[b * PART + j..][..part.len()];
+                    for (a, v) in acc.iter_mut().zip(e) {
+                        *a += kv * v;
+                    }
                 }
-                row[x] = acc as f32;
+                for (p, a) in part.iter_mut().zip(acc.iter()) {
+                    *p = *a as f32;
+                }
             }
         });
     } else {
@@ -273,65 +292,117 @@ pub fn half(src: &Gray) -> Gray {
     out
 }
 
-/// Remove vertical stripes: subtract a running median over `win` rows and
-/// 3 columns, computed on every `step`-th row and stretched back
-/// [prototype's destripe: median_filter(g[::step], (win // step, 3)),
-/// "nearest" border].
-pub fn destripe(g: &Gray, win: usize, step: usize) -> Gray {
-    let (w, h) = (g.w, g.h);
-    let hs = h.div_ceil(step);
-    let k = (win / step).max(1);
-    let before = (k / 2) as i64; // scipy: offsets -k/2 .. k - k/2 - 1
-    let after = k as i64 - before - 1;
-    let rank = (3 * k) / 2; // scipy's median: element size // 2 of sorted
-                            // Column medians over the subsampled rows
-    let cols: Vec<Vec<f32>> = (0..w)
-        .into_par_iter()
-        .map(|x| {
-            let xs = [nearest(x as i64 - 1, w), x, nearest(x as i64 + 1, w)];
-            let val = |r: i64| -> [f32; 3] {
-                let yy = nearest(r, hs) * step;
-                [g.at(yy, xs[0]), g.at(yy, xs[1]), g.at(yy, xs[2])]
-            };
+/// The vertical stripes of a photo: a running median over `win` rows and
+/// 3 columns, computed on every `step`-th row [prototype's destripe:
+/// median_filter(g[::step], (win // step, 3)), "nearest" border].
+pub struct Stripes {
+    /// Rows computed
+    hs: usize,
+    /// Row by row
+    m: Vec<f32>,
+}
+
+impl Stripes {
+    pub fn bytes(&self) -> usize {
+        4 * self.m.len()
+    }
+
+    pub fn of(g: &Gray, win: usize, step: usize) -> Self {
+        let (w, h) = (g.w, g.h);
+        let hs = h.div_ceil(step);
+        let k = (win / step).max(1);
+        let before = (k / 2) as i64; // scipy: offsets -k/2 .. k - k/2 - 1
+        let after = k as i64 - before - 1;
+        let rank = (3 * k) / 2; // scipy's median: element size // 2 of sorted
+        // The subsampled rows, column by column: read along memory
+        let mut t = vec![0.0f32; w * hs];
+        t.par_chunks_mut(64 * hs).enumerate().for_each(|(b, part)| {
+            for r in 0..hs {
+                let row = &g.d[r * step * w..(r * step + 1) * w];
+                for (i, c) in part.chunks_mut(hs).enumerate() {
+                    c[r] = row[b * 64 + i];
+                }
+            }
+        });
+        // Column medians over the subsampled rows
+        let mut cols = vec![0.0f32; w * hs];
+        cols.par_chunks_mut(hs).enumerate().for_each(|(x, out)| {
+            let c = |x: usize| &t[x * hs..(x + 1) * hs];
+            let cs = [
+                c(nearest(x as i64 - 1, w)),
+                c(x),
+                c(nearest(x as i64 + 1, w)),
+            ];
             let mut win: Vec<f32> = Vec::with_capacity(3 * k);
             for r in -before..=after {
-                win.extend(val(r));
+                win.extend(cs.iter().map(|c| c[nearest(r, hs)]));
             }
-            win.sort_by(f32::total_cmp);
-            let mut out = Vec::with_capacity(hs);
-            for r in 0..hs as i64 {
-                out.push(win[rank]);
-                // slide: drop row r - before, add row r + after + 1
-                for v in val(r - before) {
-                    let i = win.partition_point(|a| a.total_cmp(&v).is_lt());
-                    win.remove(i);
-                }
-                for v in val(r + after + 1) {
-                    let i = win.partition_point(|a| a.total_cmp(&v).is_lt());
-                    win.insert(i, v);
+            win.sort_unstable_by(f32::total_cmp);
+            for (r, o) in out.iter_mut().enumerate() {
+                *o = win[rank];
+                // slide: row r - before out, row r + after + 1 in
+                let (a, b) = (
+                    nearest(r as i64 - before, hs),
+                    nearest(r as i64 + after + 1, hs),
+                );
+                if a != b {
+                    cs.iter().for_each(|c| swap_sorted(&mut win, c[a], c[b]));
                 }
             }
-            out
-        })
-        .collect();
-    // Stretch back to h rows [zoom, order 1] and subtract
-    let f = if h > 1 {
-        (hs - 1) as f64 / (h - 1) as f64
+        });
+        let mut m = vec![0.0f32; w * hs];
+        m.par_chunks_mut(w).enumerate().for_each(|(r, row)| {
+            for (x, v) in row.iter_mut().enumerate() {
+                *v = cols[x * hs + r];
+            }
+        });
+        Stripes { hs, m }
+    }
+
+    /// The photo with values `px(index)` minus the stripes, stretched back
+    /// to its `h` rows [zoom, order 1].
+    pub fn removed(&self, w: usize, h: usize, px: impl Fn(usize) -> f32 + Sync) -> Gray {
+        let f = if h > 1 {
+            (self.hs - 1) as f64 / (h - 1) as f64
+        } else {
+            0.0
+        };
+        let mut out = Gray::new(w, h);
+        out.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            let p = y as f64 * f;
+            let p0 = p.floor() as usize;
+            let p1 = (p0 + 1).min(self.hs - 1);
+            let t = (p - p0 as f64) as f32;
+            let (a, b) = (
+                &self.m[p0 * w..(p0 + 1) * w],
+                &self.m[p1 * w..(p1 + 1) * w],
+            );
+            for x in 0..w {
+                let m = (1.0 - t) * a[x] + t * b[x];
+                row[x] = px(y * w + x) - m;
+            }
+        });
+        out
+    }
+}
+
+/// Replace one value `old` of a sorted list by `new`: only what lies
+/// between them moves.
+fn swap_sorted(v: &mut [f32], old: f32, new: f32) {
+    let i = v.partition_point(|a| a.total_cmp(&old).is_lt());
+    let j = v.partition_point(|a| a.total_cmp(&new).is_lt());
+    if j > i {
+        v.copy_within(i + 1..j, i);
+        v[j - 1] = new;
     } else {
-        0.0
-    };
-    let mut out = Gray::new(w, h);
-    out.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        let p = y as f64 * f;
-        let p0 = p.floor() as usize;
-        let p1 = (p0 + 1).min(hs - 1);
-        let t = (p - p0 as f64) as f32;
-        for x in 0..w {
-            let m = (1.0 - t) * cols[x][p0] + t * cols[x][p1];
-            row[x] = g.at(y, x) - m;
-        }
-    });
-    out
+        v.copy_within(j..i, j + 1);
+        v[j] = new;
+    }
+}
+
+/// Remove vertical stripes [see `Stripes`].
+pub fn destripe(g: &Gray, win: usize, step: usize) -> Gray {
+    Stripes::of(g, win, step).removed(g.w, g.h, |i| g.d[i])
 }
 
 /// 2D median filter with a square window and "reflect" border [used on
@@ -713,6 +784,57 @@ impl Ord for OrdF {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small image of uneven values.
+    fn uneven(w: usize, h: usize) -> Gray {
+        let mut g = Gray::new(w, h);
+        let mut v = 12345u32;
+        for d in &mut g.d {
+            v = v.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            *d = ((v >> 16) % 200) as f32;
+        }
+        g
+    }
+
+    #[test]
+    fn correlation_along_x_is_the_plain_sum() {
+        // Narrower than the kernel, and wider than one part
+        for w in [5, 300] {
+            let g = uneven(w, 3);
+            let k = gauss_kernel(2.0, 1);
+            let r = (k.len() / 2) as i64;
+            let out = correlate1d(&g, &k, true);
+            for y in 0..3 {
+                for x in 0..w {
+                    let mut sum = 0.0f64;
+                    for (j, kv) in k.iter().enumerate() {
+                        sum += kv * g.at(y, reflect(x as i64 + j as i64 - r, w)) as f64;
+                    }
+                    assert_eq!(out.at(y, x), sum as f32, "({y}, {x})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stripes_are_the_plain_running_median() {
+        let g = uneven(70, 90);
+        let s = Stripes::of(&g, 48, 4);
+        let (hs, k) = (23, 12);
+        assert_eq!(s.hs, hs);
+        for r in 0..hs as i64 {
+            for x in 0..70i64 {
+                let mut v = Vec::new();
+                for dr in -6..6 {
+                    for dx in -1..=1 {
+                        v.push(g.at(nearest(r + dr, hs) * 4, nearest(x + dx, 70)));
+                    }
+                }
+                v.sort_by(f32::total_cmp);
+                assert_eq!(s.m[r as usize * 70 + x as usize], v[3 * k / 2], "({r}, {x})");
+            }
+        }
+    }
 
     #[test]
     fn kernels_and_percentiles() {

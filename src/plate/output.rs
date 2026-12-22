@@ -51,6 +51,7 @@ use crate::bending::Series;
 use crate::matrix::Mat;
 use crate::plot::{figure, line_figure, Axes, Colors, LinePanel, Panel, Picture};
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -329,12 +330,14 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
     if cfg.data.previews {
         let pd = plots.join("previews");
         std::fs::create_dir_all(&pd)?;
-        for (f, w, h, px) in &r.previews {
-            let mut pic = Picture::new(*w, *h)?;
-            pic.grey(0, 0, *w, *h, px);
-            draw_frame(&mut pic, cfg, r, *f, 0.0, *w as f64);
-            pic.save(&pd.join(format!("{}.png", frame_name(&r.frames[*f]))))?;
-        }
+        r.previews
+            .par_iter()
+            .try_for_each(|(f, w, h, px)| -> Result<()> {
+                let mut pic = Picture::new(*w, *h)?;
+                pic.grey(0, 0, *w, *h, px);
+                draw_frame(&mut pic, cfg, r, *f, 0.0, *w as f64);
+                pic.save(&pd.join(format!("{}.png", frame_name(&r.frames[*f]))))
+            })?;
     }
     Ok(())
 }

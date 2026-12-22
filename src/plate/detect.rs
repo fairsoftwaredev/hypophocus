@@ -280,7 +280,11 @@ fn split_stricter(reg: &Region, r: &Gray, levels: &[f32], out: &mut Vec<Region>)
 }
 
 pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
-    let g = destripe(g0, 2001, 8);
+    detect_clean(g0, destripe(g0, 2001, 8), p)
+}
+
+/// `detect` with the destriped photo `g` given.
+pub fn detect_clean(g0: &Gray, g: Gray, p: &PlateParams) -> Vec<Detection> {
     let mut hz = half(&g);
     hz.zscore();
     let r = sato_bright(&hz, &[1.5, 2.0, 2.5]);

@@ -153,7 +153,7 @@ impl Canvas {
             .with_context(|| format!("could not write {}", path.display()))?;
         PngEncoder::new_with_quality(
             std::io::BufWriter::new(f),
-            CompressionType::Best,
+            CompressionType::Default,
             FilterType::Adaptive,
         )
         .write_image(

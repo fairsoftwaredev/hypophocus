@@ -458,7 +458,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
 | `configuration/cut_corrections.json` | your corrections [never written by `hypophocus run`; see above] |
-| `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = true` turns the timelapses on [about 10 % longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
+| `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = true` turns the timelapses on [a few seconds longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
 | `timelapse/midline/` | the same with the analysed midline, in its group's colour, and the cut points [`plot.timelapse_midlines = true`] |
 | `timelapse/curvature/` | the same with the midline in the colours of the curvature: red where it turns to the positive side going up, blue to the other, white where it is straight, `plot.curvature_range` being the strongest colours. Each photo as measured [`bending.smooth_frames` is for the maps only]. With labels, the scale is beside it [`plot.timelapse_curvature = true`] |
 

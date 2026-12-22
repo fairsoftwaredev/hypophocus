@@ -18,6 +18,7 @@ pub mod filters;
 pub mod fit;
 pub mod guided;
 pub mod output;
+mod photos;
 pub mod regr;
 pub mod timelapse;
 pub mod track;
@@ -750,14 +751,19 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
 
     // 1. Detection, a few frames at a time [memory]
     let batch = rayon::current_num_threads().clamp(1, 4);
+    let photos = photos::Photos::new(&frames);
     let mut dets: Vec<Vec<detect::Detection>> = Vec::with_capacity(nf);
-    for chunk in frames.chunks(batch) {
+    let all: Vec<usize> = (0..nf).collect();
+    for chunk in all.chunks(batch) {
         let part: Vec<Result<Vec<detect::Detection>>> = chunk
             .par_iter()
-            .map(|f| Ok(detect::detect(&load_gray(f)?, p)))
+            .map(|&f| {
+                let (g0, g) = photos.both(f)?;
+                Ok(detect::detect_clean(&g0, g, p))
+            })
             .collect();
-        for (r, f) in part.into_iter().zip(chunk) {
-            let d = r.with_context(|| format!("in {}", f.display()))?;
+        for (r, &f) in part.into_iter().zip(chunk) {
+            let (d, f) = (r?, &frames[f]);
             log(format!(
                 "  {}: {} lines, {} kept",
                 f.file_name().unwrap_or_default().to_string_lossy(),
@@ -792,9 +798,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
     if cfg.tracking.guided_search {
         let gaps: usize = tracks.iter().map(|t| t.frames.len() - t.found()).sum();
         if gaps > 0 {
-            let load = |f: usize| {
-                load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
-            };
+            let load = |f: usize| photos.destriped(f);
             let filled = guided::fill(&mut tracks, &load, &frame_c, p, cfg.tracking.max_shift_px)?;
             log(format!(
                 "guided search: {} of {gaps} gap(s) filled",
@@ -809,9 +813,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             }
         }
         // Lines found only in part: completed the same way
-        let load = |f: usize| {
-            load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
-        };
+        let load = |f: usize| photos.destriped(f);
         let done = guided::complete(&mut tracks, &load, &frame_c, p, cfg.tracking.max_shift_px)?;
         if !done.is_empty() {
             log(format!(
@@ -871,9 +873,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
     // Gaps the guided search left: suggested lines, counted once accepted
     // or corrected by hand [decisions in cut_corrections.json]
     if cfg.tracking.guided_search {
-        let load = |f: usize| {
-            load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))
-        };
+        let load = |f: usize| photos.destriped(f);
         let placed = guided::suggest(&mut tracks, &load, p, cfg.tracking.max_shift_px)?;
         let mut open = Vec::new();
         let (mut accepted, mut fixed, mut ignored, mut left_out) = (0, 0, 0, 0);
@@ -910,16 +910,20 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
             }
         }
     }
-    // Destriped frames, for re-tracing [loaded when first needed]
-    let destriped: std::cell::RefCell<std::collections::HashMap<usize, Gray>> = Default::default();
-    let destripe = |f: usize| -> Result<()> {
-        if !destriped.borrow().contains_key(&f) {
-            let g = load_gray(&frames[f]).with_context(|| format!("in {}", frames[f].display()))?;
-            destriped
-                .borrow_mut()
-                .insert(f, filters::destripe(&g, 2001, 8));
+    // Destriped frames, for re-tracing [loaded when first needed]: only the
+    // last one of those `photos` has at hand, all of the others, which it
+    // would read from disk each time
+    let used: std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<Gray>>> =
+        Default::default();
+    let destriped = |f: usize| -> Result<std::rc::Rc<Gray>> {
+        if let Some(g) = used.borrow().get(&f) {
+            return Ok(g.clone());
         }
-        Ok(())
+        let g = std::rc::Rc::new(photos.destriped(f)?);
+        let mut used = used.borrow_mut();
+        used.retain(|&k, _| !photos.has(k));
+        used.insert(f, g.clone());
+        Ok(g)
     };
     // Carried over to the neighbouring photos, until the automatic cut
     // comes within 1 mm again. The midlines re-traced for them, by
@@ -961,14 +965,8 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         // would run along a stem
         let off_line = |n: usize, f: usize, end: cuts::End, q: [f64; 2]| {
             let mut d = tracks[n - 1].frames[f].clone()?;
-            destripe(f).ok()?;
-            let at = cuts::retrace_supported(
-                &destriped.borrow()[&f],
-                &mut d,
-                q,
-                end,
-                cuts::MIN_SUPPORT,
-            )?;
+            let g = destriped(f).ok()?;
+            let at = cuts::retrace_supported(&g, &mut d, q, end, cuts::MIN_SUPPORT)?;
             let new_end = match end {
                 cuts::End::Top => d.path.first(),
                 cuts::End::Bottom => d.path.last(),
@@ -1023,12 +1021,12 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         if off <= p.pix_per_mm || off > cuts::RETRACE_MM * p.pix_per_mm {
             continue;
         }
-        destripe(f)?;
-        if cuts::retrace(&destriped.borrow()[&f], d, pt, end) {
+        let g = destriped(f)?;
+        if cuts::retrace(&g, d, pt, end) {
             retraced.push((number, f, end));
         }
     }
-    drop(destriped);
+    drop(used);
     if !retraced.is_empty() {
         log(format!(
             "{} midline(s) re-traced to a correction off the detected line",
@@ -1217,7 +1215,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
                 if !cfg.growth.regr && !want_prev(f) && !cfg.plot.timelapse {
                     return Ok((f, Vec::new(), None, Vec::new()));
                 }
-                let g = load_gray(&frames[f])?;
+                let g = photos.plain(f)?;
                 let pr = if cfg.growth.regr {
                     tracks
                         .iter()

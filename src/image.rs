@@ -16,6 +16,35 @@ pub struct Image {
     pub data: Vec<f64>,
 }
 
+/// Brightness of a colour [red, green, blue, 0-1 each]. The weights are the
+/// general standard for any photo [ITU-R BT.601: how bright the eye sees
+/// each colour], as in MATLAB's `rgb2gray`; not fitted to our photos. A photo
+/// that is grey already keeps its values: they add up to 1.
+fn grey(p: [f32; 3]) -> f64 {
+    0.298936021293775 * p[0] as f64
+        + 0.587043074451121 * p[1] as f64
+        + 0.114020904255103 * p[2] as f64
+}
+
+/// RGB pixels [row by row, values up to `max`] as grey values into `data`
+/// [column by column], a few columns at a time.
+fn rgb_to_grey<T: Copy + Into<f32> + Sync>(px: &[T], rows: usize, max: f32, data: &mut [f64]) {
+    use rayon::prelude::*;
+    const COLS: usize = 32;
+    let w = data.len() / rows;
+    data.par_chunks_mut(COLS * rows)
+        .enumerate()
+        .for_each(|(b, part)| {
+            for y in 0..rows {
+                let row = &px[(y * w + b * COLS) * 3..];
+                for (c, p) in part.chunks_mut(rows).zip(row.chunks(3)) {
+                    let v = [p[0], p[1], p[2]].map(|v| v.into() / max);
+                    c[y] = (grey(v) * max as f64).round();
+                }
+            }
+        });
+}
+
 impl Image {
     /// Image from values listed column by column.
     pub fn from_col_major(rows: usize, cols: usize, data: Vec<f64>) -> Self {
@@ -72,15 +101,14 @@ impl Image {
             D::ImageLumaA16(b) => b
                 .enumerate_pixels()
                 .for_each(|(x, y, p)| put(x, y, p[0] as f64)),
+            D::ImageRgb8(b) => rgb_to_grey(b.as_raw(), rows, 255.0, &mut data),
+            D::ImageRgb16(b) => rgb_to_grey(b.as_raw(), rows, 65535.0, &mut data),
             other => {
-                let wide = matches!(other, D::ImageRgb16(_) | D::ImageRgba16(_));
+                let wide = matches!(other, D::ImageRgba16(_));
                 let rgb = other.to_rgb32f();
                 let scale = if wide { 65535.0 } else { 255.0 };
                 for (x, y, p) in rgb.enumerate_pixels() {
-                    let g = 0.298936021293775 * p[0] as f64
-                        + 0.587043074451121 * p[1] as f64
-                        + 0.114020904255103 * p[2] as f64;
-                    put(x, y, (g * scale).round());
+                    put(x, y, (grey(p.0) * scale).round());
                 }
             }
         }
@@ -162,6 +190,22 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colours_to_grey() {
+        // More columns than are done at a time
+        let (w, h) = (40, 3);
+        let px: Vec<u16> = (0..w * h * 3).map(|i| (i * 7919 % 65536) as u16).collect();
+        let mut data = vec![0.0; w * h];
+        rgb_to_grey(&px, h, 65535.0, &mut data);
+        for y in 0..h {
+            for x in 0..w {
+                let p = &px[3 * (y * w + x)..];
+                let g = grey([p[0], p[1], p[2]].map(|v| v as f32 / 65535.0));
+                assert_eq!(data[x * h + y], (g * 65535.0).round());
+            }
+        }
+    }
 
     fn magic3() -> Image {
         // MATLAB magic(3) = [8 1 6; 3 5 7; 4 9 2]

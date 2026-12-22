@@ -61,7 +61,7 @@ use rayon::prelude::*;
 use super::detect::{
     arc_len, cotyledons, junction, measure, refine, smooth_path, tangents, Detection,
 };
-use super::filters::{destripe, nanmedian, Gray};
+use super::filters::{nanmedian, Gray};
 use super::track::{one_way, path_distance, Track};
 use super::PlateParams;
 
@@ -298,8 +298,8 @@ pub fn place(g: &Gray, prior: &Detection, p: &PlateParams, max_shift: f64) -> Op
 
 /// Suggested lines for the gaps of `tracks` the guided search left
 /// [`fill` first]: from the photo after, else from the photo before, a
-/// photo at a time as in `fill`. `load(f)` gives photo `f`. Returns the
-/// gaps given one [track index, frame].
+/// photo at a time as in `fill`. `load(f)` gives the destriped photo `f`.
+/// Returns the gaps given one [track index, frame].
 pub fn suggest(
     tracks: &mut [Track],
     load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
@@ -333,7 +333,7 @@ pub fn suggest(
             break;
         }
         for (f, gaps) in todo {
-            let g = destripe(&load(f)?, 2001, 8);
+            let g = load(f)?;
             let found: Vec<Option<Detection>> = gaps
                 .par_iter()
                 .map(|&(i, n)| place(&g, tracks[i].frames[n].as_ref()?, p, max_shift))
@@ -541,7 +541,7 @@ pub fn complete(
             break;
         }
         for (f, list) in todo {
-            let g = destripe(&load(f)?, 2001, 8);
+            let g = load(f)?;
             let found: Vec<Option<Detection>> = list
                 .par_iter()
                 .map(|&(i, n)| {
@@ -574,9 +574,9 @@ pub fn complete(
     Ok(done)
 }
 
-/// Fill the gaps of `tracks` by the guided search; `load(f)` gives photo
-/// `f`, `frame_c[f]` its contrast level [median contrast of its kept
-/// lines]. Returns the gaps filled [track index, frame].
+/// Fill the gaps of `tracks` by the guided search; `load(f)` gives the
+/// destriped photo `f`, `frame_c[f]` its contrast level [median contrast of
+/// its kept lines]. Returns the gaps filled [track index, frame].
 pub fn fill(
     tracks: &mut [Track],
     load: &(dyn Fn(usize) -> anyhow::Result<Gray> + Sync),
@@ -622,7 +622,7 @@ pub fn fill(
             break;
         }
         for (f, gaps) in todo {
-            let g = destripe(&load(f)?, 2001, 8);
+            let g = load(f)?;
             let found: Vec<Option<Detection>> = gaps
                 .par_iter()
                 .map(|&(i, n)| {
