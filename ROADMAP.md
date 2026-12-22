@@ -273,3 +273,22 @@ Open for the re-tracing:
   2, 4, ... mm]. Kept as it is for now.
 - **Velocity fit at the apex:** the fit runs without HypoQuantyl's apex limit
   by default (`fit.apex_fraction`). Waiting for Sarah's decision.
+- **Question for Sarah: brightness of infrared photos.** Colour photos are
+  turned into grey with the standard formula for normal photos [30 % red,
+  59 % green, 11 % blue: how bright the eye sees each colour]. In infrared
+  photos these are no real colours [hence the blue tint], so a plain
+  average of the three would be the more logical choice. How clearly the
+  stems stand out in Sarah's series [median over the seedlings: stem
+  brightness above the background, divided by the fine noise; higher is
+  better]:
+
+  | Brightness taken from | DSC_0056 | DSC_0068 | DSC_0079 |
+  |---|---|---|---|
+  | Standard formula [now] | 7.9 | 11.1 | 10.8 |
+  | Plain average of the three | 8.3 | 11.4 | 10.8 |
+  | Blue only | 7.9 | 10.4 | 9.8 |
+
+  The average gains 5 % at most and would slightly change the measured
+  numbers, so the formula is kept for now. If wanted, it should be a
+  setting, so that users with normal colour photos aren't affected.
+  **Sarah: do you want this setting?**
