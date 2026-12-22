@@ -124,7 +124,7 @@ fn heading(
 }
 
 /// A square of colour `c` with a white rim [seen on black too].
-fn square(pic: &mut Picture, x: usize, y: usize, size: usize, c: [u8; 3]) {
+pub(super) fn square(pic: &mut Picture, x: usize, y: usize, size: usize, c: [u8; 3]) {
     pic.rect(x, y, size, size, WHITE);
     pic.rect(x + 1, y + 1, size - 2, size - 2, c);
 }

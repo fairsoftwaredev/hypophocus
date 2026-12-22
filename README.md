@@ -221,7 +221,8 @@ ruler in the photos [the test series has none; 30 is an estimate].
    "bending only"] but its tip angle and curvature are still analysed,
    brown is a fragment [a line under half as long as the plate's typical
    seedling], left out of everything, and grey is left out by `select` /
-   `exclude`. A
+   `exclude`. Once there are groups, every seedling in one has its group's
+   colour [named below the photos], and red is analysed, in no group. A
    seedling not found in that frame is drawn dashed, with its midline from
    the nearest frame it was found in, so every number shows in both.
    Where the detection missed a seedling in a photo, it is looked for
@@ -434,7 +435,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 
 | file | content |
 |---|---|
-| `plots/overview.png` | first and last frame, numbered midlines and cut points |
+| `plots/overview.png` | first and last frame, numbered midlines [in the colours of the groups] and cut points |
 | `plots/previews/` | every frame with its midlines [`previews = true`] |
 | `raw_data/seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth, frames found by the guided search |
 | `raw_data/lengths.csv` | midline length [mm] per seedling and frame |

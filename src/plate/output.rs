@@ -30,7 +30,8 @@
 //!   out automatically [tip angle and curvature still analysed], brown: a
 //!   fragment, left out, grey: left out by `select` / `exclude`; dashed:
 //!   not found in that frame, drawn from the nearest frame; white dot:
-//!   automatic cut, cyan: corrected by hand], `growth.png`,
+//!   automatic cut, cyan: corrected by hand; with groups each seedling in
+//!   its group's colour, red: analysed, in no group], `growth.png`,
 //!   `regr_map.png`, `tip_angle.png`, `curvature.png`, with groups
 //!   `group_<name>.png`, `groups_overlay.png` [all groups in one
 //!   figure], `regr_map_groups.png` and `curvature_groups.png` [a map per
@@ -71,6 +72,21 @@ pub(super) fn colour(u: &Use) -> [u8; 3] {
     }
 }
 
+/// The colour of seedling `n` in the overview: its group's; in no group:
+/// how it is used. Once there are groups, one in no group is red also
+/// where its growth is left out, as in the app: orange may be a group's.
+fn overview_colour(cfg: &PlateConfig, u: &Use, n: usize) -> [u8; 3] {
+    match (cfg.groups.of(n), u) {
+        (Some(g), Use::Used) => cfg.group_colour(g),
+        (None, Use::Flagged(_)) if has_groups(cfg) => RED,
+        _ => colour(u),
+    }
+}
+
+fn has_groups(cfg: &PlateConfig) -> bool {
+    cfg.groups.0.iter().any(|(_, v)| !v.is_empty())
+}
+
 fn frame_name(p: &Path) -> String {
     p.file_stem()
         .unwrap_or_default()
@@ -85,7 +101,15 @@ fn write(path: &Path, s: &str) -> Result<()> {
 /// Draw one frame's midlines and numbers at (x0, 0) of the picture. A
 /// seedling not found in this frame is drawn dashed, with its midline from
 /// the nearest frame it was found in.
-fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, fw: f64, hpf: f64) {
+fn draw_frame(
+    pic: &mut Picture,
+    cfg: &PlateConfig,
+    r: &PlateResult,
+    f: usize,
+    x0: f64,
+    fw: f64,
+) {
+    let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     // The title, smaller where the frame is narrow; the numbers below it
     let title = format!(
@@ -113,10 +137,11 @@ fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, fw: f64, hp
                 .iter()
                 .map(|q| [x0 + q[1] / 2.0, q[0] / 2.0])
                 .collect();
+            let c = overview_colour(cfg, u, t.number);
             if found.is_some() {
-                pic.polyline(&pts, 3.0, colour(u));
+                pic.polyline(&pts, 3.0, c);
             } else {
-                pic.dashed(&pts, 3.0, colour(u), 8.0);
+                pic.dashed(&pts, 3.0, c, 8.0);
             }
             if found.is_some() {
                 for c in [d.top_cut, d.bottom_cut].iter().flatten() {
@@ -190,8 +215,35 @@ fn legend_lines(pic: &Picture, parts: &[&str], size: f32, width: f64) -> Vec<Str
     lines
 }
 
+/// The groups' names, each after a square of its colour, in rows at most
+/// `width` wide: where each starts, its name and colour.
+fn legend_groups(
+    pic: &Picture,
+    groups: &[(String, [u8; 3])],
+    size: f32,
+    width: f64,
+) -> Vec<Vec<(f64, String, [u8; 3])>> {
+    let gap = pic.text_width("    ", size);
+    let mut rows = vec![Vec::new()];
+    let mut x = 0.0;
+    for (name, c) in groups {
+        let w = square_width(pic, size) + pic.text_width(name, size);
+        if x > 0.0 && x + w > width {
+            rows.push(Vec::new());
+            x = 0.0;
+        }
+        rows.last_mut().unwrap().push((x, name.clone(), *c));
+        x += w + gap;
+    }
+    rows
+}
+
+/// A legend's square with the space after it.
+fn square_width(pic: &Picture, size: f32) -> f64 {
+    (pic.cap_height(size) + 4.0).round() + 8.0
+}
+
 fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()> {
-    let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     let get = |f: usize| r.previews.iter().find(|p| p.0 == f);
     if let (Some(a), Some(b)) = (get(0), get(nf - 1)) {
@@ -203,31 +255,59 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
         let size = (w as f32 / 45.0).clamp(15.0, 28.0);
         let margin = (w as f64 * 0.03).clamp(8.0, 20.0);
         let probe = Picture::new(1, 1)?;
+        let width = w as f64 - 2.0 * margin;
         let mut lines = Vec::new();
-        for group in [
+        let mut groups = Vec::new();
+        let used = if has_groups(cfg) {
+            let g: Vec<(String, [u8; 3])> = (cfg.groups.0.iter())
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(name, _)| (name.clone(), cfg.group_colour(name)))
+                .collect();
+            groups = legend_groups(&probe, &g, size, width);
+            &["red: analysed, in no group"][..]
+        } else {
             &[
                 "red: analysed",
                 "orange: growth left out [see seedlings.csv], tip angle analysed",
+            ][..]
+        };
+        let other = [
+            used,
+            &[
                 "brown: fragment, left out",
                 "grey: left out by select / exclude",
                 "dashed: not found in this frame [midline of the nearest frame]",
             ][..],
+        ]
+        .concat();
+        for group in [
+            &other[..],
             &[
                 "white dot: cut point found automatically [top: below the cotyledons, bottom: root-shoot junction]",
                 "cyan dot: corrected by hand [white ring: the automatic one]",
                 "cyan ring: carried over from a correction in a neighbouring photo [see cuts.json]",
             ][..],
         ] {
-            lines.extend(legend_lines(&probe, group, size, w as f64 - 2.0 * margin));
+            lines.extend(legend_lines(&probe, group, size, width));
         }
         let step = (size * 1.43).round() as usize;
-        let mut pic = Picture::new(w, h + 10 + lines.len() * step)?;
+        let mut pic = Picture::new(w, h + 10 + (groups.len() + lines.len()) * step)?;
         pic.grey(0, 0, a.1, a.2, &a.3);
         pic.grey(a.1 + gap, 0, b.1, b.2, &b.3);
-        draw_frame(&mut pic, r, 0, 0.0, a.1 as f64, hpf);
-        draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, b.1 as f64, hpf);
+        draw_frame(&mut pic, cfg, r, 0, 0.0, a.1 as f64);
+        draw_frame(&mut pic, cfg, r, nf - 1, (a.1 + gap) as f64, b.1 as f64);
+        let side = square_width(&probe, size) as usize - 8;
+        for (k, row) in groups.iter().enumerate() {
+            let y = h + 8 + k * step;
+            for (x, name, c) in row {
+                let x = margin + x;
+                super::timelapse::square(&mut pic, x as usize, y - 2, side, *c);
+                pic.label(name, x + side as f64 + 8.0, y as f64, size, WHITE);
+            }
+        }
         for (k, line) in lines.iter().enumerate() {
-            pic.label(line, margin, (h + 8 + k * step) as f64, size, WHITE);
+            let y = h + 8 + (groups.len() + k) * step;
+            pic.label(line, margin, y as f64, size, WHITE);
         }
         pic.save(&plots.join("overview.png"))?;
     }
@@ -237,7 +317,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
         for (f, w, h, px) in &r.previews {
             let mut pic = Picture::new(*w, *h)?;
             pic.grey(0, 0, *w, *h, px);
-            draw_frame(&mut pic, r, *f, 0.0, *w as f64, hpf);
+            draw_frame(&mut pic, cfg, r, *f, 0.0, *w as f64);
             pic.save(&pd.join(format!("{}.png", frame_name(&r.frames[*f]))))?;
         }
     }
@@ -1350,7 +1430,38 @@ fn write_fits(
 
 #[cfg(test)]
 mod tests {
-    use super::csv_text;
+    use super::*;
+
+    #[test]
+    fn overview_colours_by_group() {
+        let flagged = Use::Flagged("few matches".into());
+        let c = PlateConfig::parse("[groups]\nA = [1, 2]\nB = [3]\n").unwrap();
+        assert_eq!(overview_colour(&c, &Use::Used, 1), c.group_colour("A"));
+        assert_eq!(overview_colour(&c, &Use::Used, 3), c.group_colour("B"));
+        assert_eq!(overview_colour(&c, &Use::Used, 4), RED);
+        assert_eq!(overview_colour(&c, &flagged, 4), RED);
+        assert_eq!(overview_colour(&c, &Use::Dropped("".into()), 4), BROWN);
+        assert_eq!(overview_colour(&c, &Use::NotSelected, 4), GREY);
+        // Without groups: how each is used
+        let c = PlateConfig::default();
+        assert_eq!(overview_colour(&c, &Use::Used, 1), RED);
+        assert_eq!(overview_colour(&c, &flagged, 1), ORANGE);
+    }
+
+    #[test]
+    fn legend_groups_wrap() {
+        let pic = Picture::new(1, 1).unwrap();
+        let g: Vec<(String, [u8; 3])> =
+            (0..9).map(|i| (format!("genotype {i}"), RED)).collect();
+        let rows = legend_groups(&pic, &g, 15.0, 400.0);
+        assert!(rows.len() > 1);
+        assert_eq!(rows.iter().map(Vec::len).sum::<usize>(), 9);
+        for r in &rows {
+            let (x, name, _) = r.last().unwrap();
+            let end = x + square_width(&pic, 15.0) + pic.text_width(name, 15.0);
+            assert!(r[0].0 == 0.0 && end <= 400.0);
+        }
+    }
 
     #[test]
     fn csv_text_quotes_only_when_needed() {
