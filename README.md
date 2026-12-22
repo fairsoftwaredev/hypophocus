@@ -119,6 +119,7 @@ or type the path in Terminal].
    are under *Advanced*, unless they are not at their default.
    - A change is saved at once, and marked in blue until the analysis was
      re-run with it.
+   - A setting that is not at its default is highlighted in purple.
    - *Reset* sets one setting back, *Restore default settings* all of
      this screen. Scale, hours, seedlings, groups and their colours stay.
    - The settings for finding and following the seedlings can change

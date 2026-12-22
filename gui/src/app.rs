@@ -822,10 +822,12 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     }
     let n = e.config.as_ref().map_or(0, settings::changed);
     if n > 0 {
-        ui.small(format!(
-            "{n} setting{} not at the default",
-            if n == 1 { "" } else { "s" }
-        ));
+        let s = if n == 1 { "" } else { "s" };
+        ui.label(
+            egui::RichText::new(format!("{n} setting{s} not at the default"))
+                .small()
+                .color(settings::OWN_TEXT),
+        );
     }
 
     ui.add_space(8.0);

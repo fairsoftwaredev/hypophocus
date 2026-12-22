@@ -86,10 +86,17 @@ fn screen() {
         (("detection", "min_contrast"), 0.4.into()),
         (("detection", "min_length_mm"), 3.0.into()),
         (("bending", "smooth_mm"), 0.3.into()),
+        (("detection", "border"), 0.05.into()),
     ])
     .unwrap();
     h.run_steps(2);
     h.get_by_label("Example: Least contrast").click();
+    // Until it is open and nothing moves any more
+    h.run_steps(30);
+    h.get_all_by_label("Advanced [1 not at the default]")
+        .next()
+        .unwrap()
+        .click();
     save(&mut h, "b_changed");
     // Opened again: the advanced setting changed is shown with the others
     h.key_press(egui::Key::Escape);

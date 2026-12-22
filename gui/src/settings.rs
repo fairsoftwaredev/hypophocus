@@ -825,8 +825,16 @@ impl Screen {
     }
 }
 
+/// The sidebar's note on settings not at their default.
+pub const OWN_TEXT: Color32 = OWN_BAR;
 const WARN: Color32 = Color32::from_rgb(230, 160, 60);
 const ERROR: Color32 = Color32::from_rgb(230, 80, 60);
+/// Behind a setting that is not at its default, and the bar on its left
+/// [the purple of the app icon: blue is for changes since the last run].
+const OWN: Color32 = Color32::from_rgb(40, 38, 66);
+const OWN_BAR: Color32 = Color32::from_rgb(140, 134, 230);
+/// How far that reaches past the texts on either side.
+const PAD: f32 = 8.0;
 /// Widths of a row's name and input.
 const NAME: f32 = 260.0;
 const INPUT: f32 = 330.0;
@@ -847,7 +855,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     let mut changes: Changes = Vec::new();
     top_bar(ui, e, &mut screen, &mut close, &mut changes);
     egui::Frame::NONE
-        .inner_margin(egui::Margin { left: 24, right: 12, top: 10, bottom: 8 })
+        .inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 8 })
         .show(ui, |ui| {
             let Some(config) = &e.config else {
                 ui.colored_label(ERROR, "The settings file can't be read:");
@@ -860,13 +868,16 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 ui.colored_label(ERROR, format!("Not saved: {err}"));
             }
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width(WIDTH.min(ui.available_width() - 12.0));
-                for s in SECTIONS {
-                    section(ui, e, config, &screen, s, &mut changes);
-                }
-                ui.add_space(12.0);
-                ui.label(RichText::new(format!("Saved in {}", e.toml.display())).size(NOTE));
-                ui.add_space(16.0);
+                // Room for the highlight of a row
+                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
+                    ui.set_max_width(WIDTH.min(ui.available_width() - 12.0));
+                    for s in SECTIONS {
+                        section(ui, e, config, &screen, s, &mut changes);
+                    }
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(format!("Saved in {}", e.toml.display())).size(NOTE));
+                    ui.add_space(16.0);
+                });
             });
         });
     if !changes.is_empty() {
@@ -981,7 +992,14 @@ fn section(
     let more: Vec<&Setting> = s.settings.iter().filter(|x| !common(x)).collect();
     if !more.is_empty() {
         ui.separator();
-        egui::CollapsingHeader::new("Advanced")
+        // Those changed since the screen was opened
+        let n = more.iter().filter(|x| !at_default(x, config)).count();
+        let title = if n > 0 {
+            RichText::new(format!("Advanced [{n} not at the default]")).color(OWN_BAR)
+        } else {
+            RichText::new("Advanced")
+        };
+        egui::CollapsingHeader::new(title)
             .id_salt(("advanced", s.name))
             .show(ui, |ui| {
                 for x in more {
@@ -995,6 +1013,8 @@ fn section(
 fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: &mut Changes) {
     let Some(now) = get(config, s.at) else { return };
     ui.separator();
+    // Not at its default: highlighted [drawn once the height is known]
+    let own = (!at_default(s, config)).then(|| (ui.painter().add(egui::Shape::Noop), ui.cursor().min));
     // Not used while another setting is off
     let off = s.needs.filter(|n| {
         get(config, *n).and_then(Value::as_bool) == Some(false)
@@ -1035,7 +1055,7 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
         });
         part(ui, 60.0, &mut |ui| {
             let d = s.default();
-            ui.label(RichText::new(format!("default {}", s.show(d))).color(Color32::from_gray(130)));
+            ui.label(RichText::new(format!("default {}", s.show(d))).color(Color32::from_gray(150)));
             if !same(now, d) {
                 let r = ui.add_enabled(!e.running(), egui::Button::new("Reset").small());
                 r.widget_info(|| {
@@ -1064,6 +1084,20 @@ fn row(ui: &mut egui::Ui, e: &Experiment, config: &Value, s: &Setting, changes: 
     r.header_response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Example: {}", s.name))
     });
+    if let Some((at, min)) = own {
+        let rect = egui::Rect::from_min_max(
+            min - egui::vec2(PAD, 2.0),
+            egui::pos2(min.x + left + PAD, ui.min_rect().bottom() + 2.0),
+        );
+        let bar = rect.with_max_x(rect.left() + 3.0);
+        ui.painter().set(
+            at,
+            egui::Shape::Vec(vec![
+                egui::Shape::rect_filled(rect, 0.0, OWN),
+                egui::Shape::rect_filled(bar, 0.0, OWN_BAR),
+            ]),
+        );
+    }
 }
 
 /// The input of a setting; its new value, when changed.
@@ -1119,7 +1153,7 @@ fn input(
         let x = number(ui, a, lo, b - step, d);
         ui.label("to");
         let y = number(ui, b, a + step, hi, d);
-        ui.weak(unit);
+        ui.colored_label(Color32::from_gray(150), unit);
         (x.is_some() || y.is_some()).then(|| {
             Value::from(vec![float(x.unwrap_or(a)), float(y.unwrap_or(b))])
         })
@@ -1138,7 +1172,7 @@ fn input(
                 _ => {}
             }
             let v = number(ui, now.as_f64().unwrap_or(0.0), lo, hi, d);
-            ui.weak(unit);
+            ui.colored_label(Color32::from_gray(150), unit);
             // Whole numbers only where hypophocus wants them [counts]
             v.map(|v| {
                 if s.default().is_u64() {
