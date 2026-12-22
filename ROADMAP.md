@@ -19,8 +19,8 @@ Ideas agreed on for later, and what is built of them so far.
 - A minimap of the whole photo in the bottom right corner while zoomed in
   [display only], and a magnifier with a crosshair beside the pointer
   while a cut point is dragged [instead of a keyboard shortcut overlay].
-- Timelapse GIFs per seedling and group [up to 3 a row], written by every
-  run [`plot.timelapse`; ~10 % longer runs]: the plants only, labels on
+- Timelapse GIFs per seedling and group [up to 3 a row], off by
+  default [`plot.timelapse`; ~10 % longer runs]: the plants only, labels on
   [`timelapse_labels`]; the same with the midline and cut points
   [`timelapse_midlines`] and with the curvature as a coloured line
   [`timelapse_curvature`] in folders of their own, both off. If that turns out annoyingly

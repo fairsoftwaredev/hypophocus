@@ -183,8 +183,8 @@ fn run_plate(args: &[String]) -> Result<()> {
     let dir = write_all(&cfg, &r)?;
     let dir = dir.canonicalize().unwrap_or(dir);
     println!(
-        "Done in {:.1} s: results in {}",
-        t.elapsed().as_secs_f64(),
+        "Done in {}: results in {}",
+        hypophocus::plate::duration(t.elapsed()),
         dir.display()
     );
     Ok(())

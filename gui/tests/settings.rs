@@ -87,7 +87,7 @@ fn restoring_the_defaults_keeps_what_is_the_experiments_own() {
         &[
             (("detection", "min_contrast"), json!(0.3)),
             (("bending", "points"), json!(50)),
-            (("bending", "positive"), json!("left")),
+            (("bending", "positive"), json!("right")),
             (("plot", "regr_range"), json!([0.0, 1.5])),
         ],
     )

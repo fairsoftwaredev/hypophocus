@@ -395,9 +395,9 @@ settings...*, with drawings of what they do [the scale is in the sidebar]:
 | `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |
-| `plot.timelapse` | true | write `timelapse/plain/`: an animated GIF per seedling and group |
-| `plot.timelapse_midlines` | false | also write `timelapse/midline/`: the same with the analysed midline and cut points |
-| `plot.timelapse_curvature` | false | also write `timelapse/curvature/`: the same with the curvature as a coloured line along the stem [needs `bending.curvature`] |
+| `plot.timelapse` | false | write `timelapse/plain/`: an animated GIF per seedling and group |
+| `plot.timelapse_midlines` | false | with `plot.timelapse`, also write `timelapse/midline/`: the same with the analysed midline and cut points |
+| `plot.timelapse_curvature` | false | with `plot.timelapse`, also write `timelapse/curvature/`: the same with the curvature as a coloured line along the stem [needs `bending.curvature`] |
 | `plot.timelapse_curvature_mm` | 0.2 | width of that line [mm; a stem is about 0.3 to 0.4 mm wide] |
 | `plot.timelapse_labels` | true | write the seedling number, hour and group name on them |
 
@@ -415,8 +415,8 @@ then cut at the bend.
 - **Tip angle**: the direction of the straight part below the apical hook,
   from `skip_mm` [0.5] to `skip_mm + length_mm` [1.0] mm along the midline
   from the apex, in degrees from straight up; positive when the hypocotyl
-  leans to the `positive` side of the image [`"right"` or `"left"`: set it
-  to the side of the light]. `tip_angle_relative.csv` is the bending since
+  leans to the `positive` side of the image [`"left"`, the default, or
+  `"right"`: set it to the side of the light]. `tip_angle_relative.csv` is the bending since
   each seedling's first frame.
 - **Curvature**: how fast the direction turns along the midline, in
   degrees per mm, at each distance from the apex and in each frame;
@@ -458,7 +458,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
 | `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
 | `configuration/cut_corrections.json` | your corrections [never written by `hypophocus run`; see above] |
-| `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = false` turns all timelapses off [about 10 % longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
+| `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = true` turns the timelapses on [about 10 % longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
 | `timelapse/midline/` | the same with the analysed midline, in its group's colour, and the cut points [`plot.timelapse_midlines = true`] |
 | `timelapse/curvature/` | the same with the midline in the colours of the curvature: red where it turns to the positive side going up, blue to the other, white where it is straight, `plot.curvature_range` being the strongest colours. Each photo as measured [`bending.smooth_frames` is for the maps only]. With labels, the scale is beside it [`plot.timelapse_curvature = true`] |
 

@@ -181,12 +181,12 @@ impl Pic {
 
     fn fill(&self, a: P, b: P, c: Color32) {
         self.painter
-            .rect_filled(Rect::from_min_max(self.at(a), self.at(b)), 0.0, c);
+            .rect_filled(Rect::from_two_pos(self.at(a), self.at(b)), 0.0, c);
     }
 
     fn frame(&self, a: P, b: P, w: f32, c: Color32) {
         self.painter.rect_stroke(
-            Rect::from_min_max(self.at(a), self.at(b)),
+            Rect::from_two_pos(self.at(a), self.at(b)),
             4.0 * self.k,
             Stroke::new(w * self.k, c),
             StrokeKind::Middle,
@@ -722,11 +722,13 @@ fn arc(p: &Pic, o: P, a: f32, r: f32) {
 
 pub fn tip_angle(p: &Pic, v: &Val) {
     let s = Stem { x: 100.0, y: 130.0, h: 70.0, lean: 38.0, w: 12.0, b: 1.0 };
+    // To the left, the default positive side
+    let p = &p.mirror();
     p.stem(&s);
     p.midline(&s);
     if v.yes() {
         arc(p, s.p(0.82), 38.0, 48.0);
-        p.text((166.0, 20.0), Align2::LEFT_CENTER, "38 deg", 15.0, PALE);
+        p.text((166.0, 20.0), Align2::RIGHT_CENTER, "38 deg", 15.0, PALE);
     }
 }
 
@@ -741,17 +743,19 @@ fn curved(p: &Pic, s: &Stem, width: f32) {
 }
 
 pub fn curvature(p: &Pic, v: &Val) {
-    let s = Stem { x: 95.0, y: 122.0, h: 72.0, lean: 36.0, w: 15.0, b: 1.0 };
-    p.stem(&s);
+    let s = Stem { x: 140.0, y: 122.0, h: 72.0, lean: 36.0, w: 15.0, b: 1.0 };
+    // To the left, the default positive side: red
+    let plant = &p.mirror();
+    plant.stem(&s);
     if v.yes() {
-        curved(p, &s, 10.0);
+        curved(plant, &s, 10.0);
         p.map((200.0, 32.0), (212.0, 138.0), 1, 40, |_, j| {
             rgb(diverging(1.0 - j as f64 / 39.0))
         });
         p.text((206.0, 21.0), Align2::CENTER_CENTER, "+", 15.0, PALE);
         p.text((206.0, 148.0), Align2::CENTER_CENTER, "-", 15.0, PALE);
     } else {
-        p.midline(&s);
+        plant.midline(&s);
     }
 }
 
@@ -975,6 +979,8 @@ pub fn timelapse_midlines(p: &Pic, v: &Val) {
 }
 
 pub fn timelapse_curvature(p: &Pic, v: &Val) {
+    // To the left, the default positive side: red
+    let p = &p.mirror();
     let s = clip_large(p);
     if v.yes() {
         curved(p, &s, 7.0);
@@ -982,6 +988,7 @@ pub fn timelapse_curvature(p: &Pic, v: &Val) {
 }
 
 pub fn timelapse_curvature_mm(p: &Pic, v: &Val) {
+    let p = &p.mirror();
     let s = clip_large(p);
     // The stem is 0.35 mm wide
     curved(p, &s, s.w * v.num() as f32 / 0.35);

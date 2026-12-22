@@ -303,12 +303,27 @@ impl Default for PlatePlot {
             regr_range: [0.0, 0.6],
             tip_angle_range: [0.0, 0.0],
             curvature_range: [-60.0, 60.0],
-            timelapse: true,
+            timelapse: false,
             timelapse_midlines: false,
             timelapse_curvature: false,
             timelapse_curvature_mm: 0.2,
             timelapse_labels: true,
         }
+    }
+}
+
+/// How long an analysis took, e.g. "1 min 34 s", for its last message.
+pub fn duration(d: std::time::Duration) -> String {
+    let s = d.as_secs_f64();
+    if s < 59.95 {
+        return format!("{s:.1} s");
+    }
+    let s = s.round() as u64;
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h} h {m} min {s} s")
+    } else {
+        format!("{m} min {s} s")
     }
 }
 
@@ -1396,6 +1411,15 @@ mod tests {
             toml::Table::try_from(PlateConfig::default()).unwrap()
         );
         assert!(PlateConfig::parse("[detection]\nridge_percent = 9\n").is_err());
+    }
+
+    #[test]
+    fn durations() {
+        let d = |s: f64| duration(std::time::Duration::from_secs_f64(s));
+        assert_eq!(d(3.14), "3.1 s");
+        assert_eq!(d(59.96), "1 min 0 s");
+        assert_eq!(d(93.5), "1 min 34 s");
+        assert_eq!(d(3725.0), "1 h 2 min 5 s");
     }
 
     #[test]

@@ -543,8 +543,8 @@ pub const SECTIONS: &[Section] = &[
                 more: "Saved in results/timelapse/plain. Without them the analysis is faster.",
                 needs: &[],
                 cases: &[
-                    Case(Yes(true), "One GIF per seedling and per group."),
                     Case(Yes(false), "None."),
+                    Case(Yes(true), "One GIF per seedling and per group."),
                 ],
                 draw: fig::timelapse,
             },

@@ -52,7 +52,7 @@ impl Default for BendingParams {
             curvature: true,
             skip_mm: 0.5,
             length_mm: 0.5,
-            positive: "right".into(),
+            positive: "left".into(),
             smooth_mm: 0.1,
             smooth_frames: 1,
             points: 200,
@@ -485,9 +485,16 @@ mod tests {
             .collect()
     }
 
+    fn right_positive() -> BendingParams {
+        BendingParams {
+            positive: "right".into(),
+            ..BendingParams::default()
+        }
+    }
+
     #[test]
     fn straight_and_leaning() {
-        let p = BendingParams::default();
+        let p = right_positive();
         let up = line([100.0, 900.0], [100.0, 300.0], 50);
         assert!(tip_angle(&up, &p, PPM).unwrap().abs() < 1e-9);
         // Apex to the right of the base: leans right
@@ -514,7 +521,7 @@ mod tests {
         // Radius 2 mm: 1 / 2 rad per mm = 28.65 degrees per mm, positive
         let r = 2.0 * PPM;
         let m = arc(r, 90.0, 400);
-        let p = BendingParams::default();
+        let p = right_positive();
         let k = curvature_profile(&m, &p, PPM).unwrap();
         let want = (0.5f64).to_degrees();
         let mid = &k[50..k.len() - 50];
@@ -533,7 +540,7 @@ mod tests {
 
     #[test]
     fn averages_and_relative() {
-        let p = BendingParams::default();
+        let p = right_positive();
         let up = line([100.0, 900.0], [100.0, 300.0], 50);
         let right = line([100.0, 900.0], [400.0, 300.0], 50);
         let mids = vec![

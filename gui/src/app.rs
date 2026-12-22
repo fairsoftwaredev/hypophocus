@@ -93,6 +93,8 @@ pub struct Experiment {
     loader: Option<Loader>,
     pub photo_error: Option<String>,
     run: Option<Receiver<RunMsg>>,
+    /// When the analysis was started
+    started: Option<std::time::Instant>,
     pub log: Vec<String>,
     pub drag: Option<viewer::Drag>,
     /// A suggested line pointed at [not the selected seedling's], whose box
@@ -155,6 +157,7 @@ impl App {
             loader: None,
             photo_error: None,
             run: None,
+            started: None,
             log: Vec::new(),
             drag: None,
             hover_suggestion: None,
@@ -476,6 +479,7 @@ impl Experiment {
         let ctx = ctx.clone();
         self.log.clear();
         self.log.push("Analysis started...".into());
+        self.started = Some(std::time::Instant::now());
         std::thread::spawn(move || {
             let tx = std::sync::Mutex::new(tx);
             let send = |m: RunMsg| {
@@ -507,9 +511,11 @@ impl Experiment {
             }
             if let Some(r) = finished {
                 self.run = None;
+                let took = self.started.take().map(|t| t.elapsed()).unwrap_or_default();
                 match r {
                     Ok(()) => {
-                        self.log.push("Analysis finished.".into());
+                        let took = hypophocus::plate::duration(took);
+                        self.log.push(format!("Analysis finished in {took}."));
                         self.unanalysed = false;
                     }
                     Err(e) => self.log.push(format!("Error: {e}")),
