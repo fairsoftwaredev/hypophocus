@@ -251,6 +251,12 @@ Open for the re-tracing:
   stay. To decide then: whether the scale and the hours between photos
   come along [same camera set-up: probably wanted], and whether a new
   experiment offers it right away.
+- **Settings screen: show clearly why a setting can't be used**: where one
+  depends on another that is off, only a faint, small line says so [*Not
+  used: "Make timelapses" is off.*]. More of these show since timelapses
+  are off by default. Ideas: a stronger colour or a symbol, a button right
+  there that turns the other setting on [or jumps to it], and the
+  dependent settings indented below the one they need.
 - **Replicate plates in one experiment** [idea; details and questions
   when we tackle it]: add a second [maybe third] series of 24 photos to
   an existing experiment when the assay is repeated, to rule out effects
