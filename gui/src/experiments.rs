@@ -283,6 +283,44 @@ pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
         .with_context(|| format!("could not write {}", toml.display()))
 }
 
+/// Every setting as `hypophocus run` would read it from settings.toml
+/// [paths as written there].
+pub fn read_config(toml: &Path) -> Result<serde_json::Value> {
+    let s = std::fs::read_to_string(toml)
+        .with_context(|| format!("could not read {}", toml.display()))?;
+    Ok(serde_json::to_value(hypophocus::plate::PlateConfig::parse(&s)?)?)
+}
+
+/// Settings [table and key, new value: a yes/no, number, text or a list
+/// of numbers] written into settings.toml, keeping everything else in it.
+/// Nothing is written when `hypophocus run` would not take the result.
+pub fn write_values(
+    toml: &Path,
+    values: &[((&'static str, &'static str), serde_json::Value)],
+) -> Result<()> {
+    fn value(v: &serde_json::Value) -> Result<Value> {
+        Ok(match v {
+            serde_json::Value::Bool(b) => (*b).into(),
+            serde_json::Value::String(s) => s.as_str().into(),
+            serde_json::Value::Number(n) => match n.as_i64() {
+                Some(i) => i.into(),
+                None => n.as_f64().context("not a number")?.into(),
+            },
+            serde_json::Value::Array(a) => {
+                Value::Array(a.iter().map(value).collect::<Result<toml_edit::Array>>()?)
+            }
+            _ => bail!("not a value for a setting: {v}"),
+        })
+    }
+    let mut doc = read(toml)?;
+    for ((table, key), v) in values {
+        set(&mut doc, table, key, value(v)?);
+    }
+    let text = doc.to_string();
+    hypophocus::plate::PlateConfig::parse(&text)?;
+    std::fs::write(toml, text).with_context(|| format!("could not write {}", toml.display()))
+}
+
 /// `select`, `exclude`, `[groups]` and `[group_colours]` of settings.toml.
 pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
     let doc = read(toml)?;

@@ -122,6 +122,7 @@ fn tab_goes_top_to_bottom() {
         "Open experiment...",
         "Scale [pixels per mm]",
         "Hours between photos",
+        "All settings...",
         "empty: all",
         "e.g. 2, 9",
         "Colour of group Wildtyp",

@@ -863,6 +863,7 @@ fn centre(e: &mut Experiment, si: usize, f: usize, rect: Rect) {
 pub fn show_line(e: &mut Experiment, si: usize, f: usize) {
     e.seedling = Some(si);
     e.frame = f;
+    e.settings_screen = None;
     if let Some(v) = &mut e.view {
         v.zoom = v.zoom.max(1.0);
     }

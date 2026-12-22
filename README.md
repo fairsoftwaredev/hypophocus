@@ -110,6 +110,21 @@ or type the path in Terminal].
 2. Set the scale [pixels per mm] and the hours between photos. They are
    saved in `configuration/settings.toml` at once; its other settings [and
    comments] stay as they are.
+
+   *All settings...* below them shows every other setting in place of the
+   photo: its name, an input, what it does, and its default. *Example*
+   opens a longer explanation with drawings of what a lower, the default
+   and a higher value do [exaggerated, to make the effect clear]; the
+   blue frame marks the one closest to your value. The less common ones
+   are under *Advanced*, unless they are not at their default.
+   - A change is saved at once, and marked in blue until the analysis was
+     re-run with it.
+   - *Reset* sets one setting back, *Restore default settings* all of
+     this screen. Scale, hours, seedlings, groups and their colours stay.
+   - The settings for finding and following the seedlings can change
+     which number a seedling gets: check your groups, selection and
+     corrected cut points after the re-run.
+   - *Back to the photos* or Esc closes the screen.
 3. **Run analysis** [the blue button at the bottom]. *Show results*
    below it opens the results folder.
 4. **Correct the cut points**: drag a dot to where the hypocotyl really
@@ -350,7 +365,8 @@ Two things to know:
 
 ## The cut-offs
 
-All are settings in `settings.toml`:
+All are settings in `settings.toml`; in the app they are under *All
+settings...*, with drawings of what they do [the scale is in the sidebar]:
 
 | setting | default | what it does |
 |---|---|---|

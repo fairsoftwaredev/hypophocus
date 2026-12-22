@@ -39,6 +39,14 @@ Ideas agreed on for later, and what is built of them so far.
   `fits/`, `timelapse/`], so a photo folder can be shared as a whole.
   *Open experiment...* adds one to the app's list. Experiments made the
   old way [a folder in Documents/HypoQuantyl] are not listed any more.
+- Settings screen [*All settings...*, in place of the photo] instead of
+  editing settings.toml: each setting with an input, its default, a
+  *Reset*, and an example with drawings in the style of the app icon
+  [lower / default / higher; the one closest to the value set is framed].
+  Less common ones under *Advanced*; what changed since the last run is
+  marked; *Restore default settings* for all of them at once. A setting
+  added to `hypophocus` needs an entry in `gui/src/settings.rs` [a test
+  checks it].
 - Renamed HypoPhocus, in a repository of its own: the command line is
   `hypophocus`, the app `hypophocus-app`. The app keeps its list in
   Documents/HypoPhocus.
@@ -212,10 +220,6 @@ Open for the re-tracing:
   use, group colours in the app, dashed for not found, dashed orange
   for suggested lines, white / cyan dots and cyan rings for cut points. Fewer, clearer marks and one legend shared by all of them.
 
-- **Settings screen in the app** instead of editing settings.toml: each
-  adjustable setting with an example picture of its effect [before and
-  after]. Decide then whether settings.toml gets a clearer name [e.g.
-  settings.toml; old experiments must still open].
 - **Find the settings for an experiment automatically:** photo quality
   differs a lot between series [light, contrast, background stripes,
   focus], and not every user has the time or knowledge to fine-tune the
@@ -226,10 +230,6 @@ Open for the re-tracing:
   stems; or the user's own corrections where there are some], which
   settings it may change, and whether it only proposes [before / after,
   as on the settings screen] or sets them.
-  - One click back to the defaults [*Restore default settings*], also
-    after settings found this way or set by hand.
-  - Each setting shows its default beside the value used, so a changed
-    one is easy to spot [maybe also a per-setting reset].
   - A switch for the kind of photo: light seedlings on a dark background
     [Sarah's] or dark seedlings on a light one [e.g. HypoQuantyl's
     photos, and maybe other labs']. Today the detection only looks for

@@ -4,6 +4,7 @@
 use crate::data::{Cuts, Loader, Textures};
 use crate::experiments::{self, Settings};
 use crate::seedlings::{self, Fields, Level, Picked};
+use crate::settings;
 use crate::viewer::{self, View};
 use hypophocus::plate::cuts::{Correction, Corrections, Decision, End, CORRECTIONS, CUTS};
 use hypophocus::plate::{list_frames, PlateConfig};
@@ -22,6 +23,8 @@ pub struct App {
     confirm_clear_all: bool,
     /// Height of the analysis at the bottom of the sidebar [last frame]
     analysis_height: f32,
+    /// Whether a value or text was being typed in the last frame
+    typing: bool,
 }
 
 /// Where a suggested line stands [the guided search found no stem in that
@@ -56,6 +59,13 @@ pub struct Experiment {
     pub photos: PathBuf,
     pub settings: Settings,
     pub settings_error: Option<String>,
+    /// Every setting in settings.toml, for the settings screen [None: it
+    /// can't be read]
+    pub config: Option<serde_json::Value>,
+    /// ... and as they were in the last run
+    pub last_run: Option<serde_json::Value>,
+    /// The settings screen, while it is open in place of the photo
+    pub settings_screen: Option<settings::Screen>,
     pub frames: Vec<PathBuf>,
     pub frames_error: Option<String>,
     /// Results folder [<photo folder>/results]
@@ -102,6 +112,7 @@ impl App {
             exp: None,
             confirm_clear_all: false,
             analysis_height: 150.0,
+            typing: false,
         }
     }
 
@@ -119,6 +130,9 @@ impl App {
                 hours_per_frame: 1.0,
             },
             settings_error: None,
+            config: None,
+            last_run: None,
+            settings_screen: None,
             frames: Vec::new(),
             frames_error: None,
             result_dir: None,
@@ -160,6 +174,7 @@ impl Experiment {
         self.frames.clear();
         self.frames_error = None;
         self.result_dir = None;
+        self.last_run = None;
         self.cuts = None;
         self.textures.clear();
         self.loader = None;
@@ -181,21 +196,14 @@ impl Experiment {
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            // Corrections saved after the last analysis
-            let modified = |f: &str| {
-                std::fs::metadata(conf.join(f))
-                    .and_then(|m| m.modified())
-                    .ok()
-            };
-            let toml_modified = std::fs::metadata(&self.toml)
-                .and_then(|m| m.modified())
-                .ok();
-            self.unanalysed = match (modified(CORRECTIONS).max(toml_modified), modified(CUTS)) {
-                (Some(c), Some(k)) => c > k,
-                _ => false,
-            };
+            self.last_run = std::fs::read(dir.join("raw_data").join("results.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .and_then(|mut v| v.get_mut("settings").map(serde_json::Value::take));
             self.result_dir = Some(dir.canonicalize().unwrap_or(dir));
         }
+        self.read_config();
+        self.compare();
         if self
             .seedling
             .is_some_and(|s| self.cuts.as_ref().map_or(true, |c| s >= c.seedlings.len()))
@@ -225,11 +233,50 @@ impl Experiment {
         self.frame as f64 * self.settings.hours_per_frame
     }
 
-    fn save_settings(&mut self) {
+    /// Whether anything changed since the last analysis: the corrections
+    /// saved after it, or the settings not those it ran with.
+    fn compare(&mut self) {
+        let conf = self.config_dir();
+        let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        let after = |p: PathBuf| match (modified(p), modified(conf.join(CUTS))) {
+            (Some(c), Some(k)) => c > k,
+            _ => false,
+        };
+        let settings = match (&self.config, &self.last_run) {
+            (Some(c), Some(l)) => settings::differs(c, l),
+            // Not known [results moved or deleted]: by date
+            _ => after(self.toml.clone()),
+        };
+        self.unanalysed = self.cuts.is_some() && (settings || after(conf.join(CORRECTIONS)));
+    }
+
+    fn read_config(&mut self) {
+        match experiments::read_config(&self.toml) {
+            Ok(c) => self.config = Some(c),
+            Err(err) => {
+                self.config = None;
+                self.settings_error = Some(format!("{err:#}"));
+            }
+        }
+    }
+
+    /// Save settings changed on the settings screen.
+    pub fn save_values(
+        &mut self,
+        values: &[((&'static str, &'static str), serde_json::Value)],
+    ) -> anyhow::Result<()> {
+        experiments::write_values(&self.toml, values)?;
+        self.read_config();
+        self.compare();
+        Ok(())
+    }
+
+    pub fn save_settings(&mut self) {
         match experiments::write_settings(&self.toml, &self.settings) {
             Ok(()) => {
                 self.settings_error = None;
-                self.unanalysed |= self.cuts.is_some();
+                self.read_config();
+                self.compare();
             }
             Err(err) => self.settings_error = Some(format!("{err:#}")),
         }
@@ -257,7 +304,8 @@ impl Experiment {
             Ok(()) => {
                 self.picked = p;
                 self.settings_error = None;
-                self.unanalysed |= self.cuts.is_some();
+                self.read_config();
+                self.compare();
             }
             Err(err) => self.settings_error = Some(format!("{err:#}")),
         }
@@ -512,13 +560,17 @@ impl App {
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // Escape: no seedling selected. Checked before anything is drawn,
-        // so an Escape that closes a menu or leaves a text field [still
-        // open or focused from the last frame] only does that
+        // so an Escape that closes a menu [still open from the last frame]
+        // or leaves a text field [egui has taken its focus away by now]
+        // only does that
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !egui::Popup::is_any_open(&ctx)
-            && !ctx.text_edit_focused();
+            && !self.typing;
         if let Some(e) = self.exp.as_mut().filter(|e| esc && e.drag.is_none()) {
-            e.seedling = None;
+            // On the settings screen: back to the photos
+            if e.settings_screen.take().is_none() {
+                e.seedling = None;
+            }
             e.hover_suggestion = None;
         }
         egui::Panel::left("sidebar")
@@ -545,8 +597,10 @@ impl App {
                         );
                     });
                 }
+                Some(e) if e.settings_screen.is_some() => settings::show(ui, e),
                 Some(e) => viewer::show(ui, e),
             });
+        self.typing = ctx.text_edit_focused();
     }
 
     /// Poll the background work [the tests call this; the window calls
@@ -756,7 +810,23 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
     if let Some(err) = &e.settings_error {
         ui.colored_label(egui::Color32::from_rgb(230, 80, 60), err);
     }
-    ui.small(format!("All other settings: {}", e.toml.display()));
+    let open = e.settings_screen.is_some();
+    let r = ui
+        .add_enabled(e.config.is_some() || open, egui::Button::selectable(open, "All settings..."))
+        .on_hover_text(format!("Every setting explained, with examples. Saved in {}", e.toml.display()));
+    if r.clicked() {
+        e.settings_screen = match (&e.config, open) {
+            (Some(c), false) => Some(settings::Screen::new(c)),
+            _ => None,
+        };
+    }
+    let n = e.config.as_ref().map_or(0, settings::changed);
+    if n > 0 {
+        ui.small(format!(
+            "{n} setting{} not at the default",
+            if n == 1 { "" } else { "s" }
+        ));
+    }
 
     ui.add_space(8.0);
     ui.separator();
@@ -883,7 +953,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
 /// The run button's colour.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 114, 178);
 /// Hints about the analysis [changes not used yet, the tip].
-const HINT: egui::Color32 = egui::Color32::from_rgb(0, 200, 240);
+pub const HINT: egui::Color32 = egui::Color32::from_rgb(0, 200, 240);
 
 /// Bottom of the sidebar: status, log, the big run button and "Show results".
 fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
@@ -919,6 +989,7 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
             .min_size(egui::vec2(ui.available_width(), 26.0));
         if ui.add(go).clicked() {
             e.frame = frame;
+            e.settings_screen = None;
         }
     } else if e.cuts.is_none() && !e.frames.is_empty() {
         ui.small("Not analysed yet: run the analysis to see the seedlings.");
