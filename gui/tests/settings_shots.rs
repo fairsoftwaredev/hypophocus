@@ -3,7 +3,8 @@
 //!
 //! HYPOPHOCUS_SHOT_EXPERIMENT=<photo folder of an analysed experiment, a
 //! copy: its settings are changed> HYPOPHOCUS_SHOT_OUT=<folder for the
-//! PNGs> cargo test -p hypophocus-app --test settings_shots -- --ignored
+//! PNGs> cargo test --release -p hypophocus-app --test settings_shots --
+//! --ignored [a debug build stops at photos larger than 2048 pixels]
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
