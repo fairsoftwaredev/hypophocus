@@ -1,6 +1,6 @@
 //! The "Seedlings and groups" fields: which seedlings to analyse, which to
 //! leave out, and named groups, as typed [comma-separated numbers], read
-//! into what goes into plate.toml [`select`, `exclude`, `[groups]`,
+//! into what goes into settings.toml [`select`, `exclude`, `[groups]`,
 //! `[group_colours]`].
 
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub struct GroupField {
     pub colour: Option<[u8; 3]>,
 }
 
-/// What the fields mean, as plate.toml holds it.
+/// What the fields mean, as settings.toml holds it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Picked {
     pub include: Vec<usize>,
@@ -152,7 +152,7 @@ fn list(v: &[usize]) -> String {
         .join(", ")
 }
 
-/// The fields as typed, back from what plate.toml holds.
+/// The fields as typed, back from what settings.toml holds.
 pub fn fields(p: &Picked) -> Fields {
     Fields {
         include: list(&p.include),

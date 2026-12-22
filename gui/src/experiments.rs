@@ -1,5 +1,5 @@
 //! Experiments. Each lives in its photo folder: `configuration/` holds
-//! its settings [`plate.toml`, with the experiment's name], the cut
+//! its settings [`settings.toml`, with the experiment's name], the cut
 //! corrections and what the app reads back [`cuts.json`, `midlines.json`];
 //! `results/` the results. So a photo folder can be copied or shared as a
 //! whole. The app only remembers which experiments were opened, in
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 
 /// Name of the settings file
-pub const SETTINGS: &str = "plate.toml";
+pub const SETTINGS: &str = "settings.toml";
 /// Folder of the settings in the photo folder
 pub const CONFIGURATION: &str = "configuration";
 /// The list of experiments opened, in the app's folder
@@ -113,7 +113,7 @@ fn write_list(base: &Path, v: &[PathBuf]) -> Result<()> {
     doc["experiments"] = toml_edit::value(a);
     doc.decor_mut().set_prefix(
         "# Settings files of the experiments opened in the app [each in\n\
-         # <photo folder>/configuration/plate.toml]\n",
+         # <photo folder>/configuration/settings.toml]\n",
     );
     let f = base.join(LIST);
     std::fs::write(&f, doc.to_string()).with_context(|| format!("could not write {}", f.display()))
@@ -222,7 +222,7 @@ pub fn create(base: &Path, typed: &str, photos: &Path) -> Result<PathBuf> {
 
 /// An experiment made before or elsewhere [e.g. a photo folder copied
 /// from someone else]: `picked` is its photo folder, its configuration
-/// folder or a folder with a plate.toml. Remembered in the list; returns
+/// folder or a folder with a settings.toml. Remembered in the list; returns
 /// the settings file.
 pub fn open_existing(base: &Path, picked: &Path) -> Result<PathBuf> {
     let toml = [settings_file(picked), picked.join(SETTINGS)]
@@ -271,7 +271,7 @@ pub fn read_settings(toml: &Path) -> Result<Settings> {
     })
 }
 
-/// Write the settings into plate.toml, keeping everything else in it
+/// Write the settings into settings.toml, keeping everything else in it
 /// [comments included].
 pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
     let mut doc = read(toml)?;
@@ -283,7 +283,7 @@ pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
         .with_context(|| format!("could not write {}", toml.display()))
 }
 
-/// `select`, `exclude`, `[groups]` and `[group_colours]` of plate.toml.
+/// `select`, `exclude`, `[groups]` and `[group_colours]` of settings.toml.
 pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
     let doc = read(toml)?;
     let nums = |a: Option<&toml_edit::Array>| -> Vec<usize> {
@@ -331,7 +331,7 @@ pub fn read_picked(toml: &Path) -> Result<crate::seedlings::Picked> {
 }
 
 /// Write `select`, `exclude`, `[groups]` and `[group_colours]` into
-/// plate.toml, keeping
+/// settings.toml, keeping
 /// everything else in it [comments included].
 pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
     let mut doc = read(toml)?;
@@ -436,7 +436,7 @@ mod tests {
         let (base, photos) = photos("create");
         assert!(list(&base).is_empty());
         let toml = create(&base, " my  experiment ", &photos).unwrap();
-        assert_eq!(toml, photos.join("configuration").join("plate.toml"));
+        assert_eq!(toml, photos.join("configuration").join("settings.toml"));
         let l = list(&base);
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].name.as_str(), l[0].found), ("my experiment", true));
@@ -461,7 +461,7 @@ mod tests {
         // Shared: the photo folder copied elsewhere, opened in another app
         let copy = base.parent().unwrap().join("copied");
         std::fs::create_dir_all(copy.join("configuration")).unwrap();
-        std::fs::copy(&toml, copy.join("configuration/plate.toml")).unwrap();
+        std::fs::copy(&toml, copy.join("configuration/settings.toml")).unwrap();
         let other = base.parent().unwrap().join("other app");
         assert!(open_existing(&other, &base).is_err(), "no experiment there");
         let t2 = open_existing(&other, &copy).unwrap();

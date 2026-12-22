@@ -4,6 +4,6 @@ target/
 # macOS Finder files
 .DS_Store
 
-# Your own settings [plate.example.toml is the template] and the output
-plate.toml
+# Your own settings [settings.example.toml is the template] and the output
+settings.toml
 hq_plate_output/

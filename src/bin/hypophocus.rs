@@ -7,12 +7,12 @@ const USAGE: &str = "\
 hypophocus: hypocotyl growth and bending on whole plates photographed over time
 
 Usage:
-  hypophocus init [plate.toml]
+  hypophocus init [settings.toml]
       Write a settings file with every setting and its default
-      [default: configuration/plate.toml, for running in the photo
+      [default: configuration/settings.toml, for running in the photo
       folder: it then finds the photos in .. and writes the results to
       ../results].
-  hypophocus run <plate.toml> [--threads N]
+  hypophocus run <settings.toml> [--threads N]
       Find and number every seedling, follow it through the frames, and
       measure velocity and REGR along the hypocotyl, the fitted growth
       curves [per seedling and per group] and the bending. Writes the
@@ -23,7 +23,7 @@ Usage:
       Cut points corrected by hand are read from cut_corrections.json
       next to the settings file; the cut points used go to cuts.json
       and the midlines to midlines.json there.
-  hypophocus clear-cuts <plate.toml> [--image NAME] [--seedling N] [--cut top|bottom]
+  hypophocus clear-cuts <settings.toml> [--image NAME] [--seedling N] [--cut top|bottom]
       Delete cut corrections from cut_corrections.json: all of them, or
       only those matching every option given, e.g. --image DSC_0079 for
       one photo, or --image DSC_0079 --seedling 14 --cut top for one point.
@@ -58,7 +58,7 @@ fn run() -> Result<()> {
 fn init(args: &[String]) -> Result<()> {
     let path = args
         .first()
-        .map_or("configuration/plate.toml", String::as_str);
+        .map_or("configuration/settings.toml", String::as_str);
     if std::path::Path::new(path).exists() {
         bail!("{path} exists already; not overwritten");
     }

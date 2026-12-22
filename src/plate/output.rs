@@ -1,5 +1,5 @@
 //! Files `hypophocus run` writes. Into the folder of the settings file
-//! [`configuration/` in the app], next to `plate.toml` and
+//! [`configuration/` in the app], next to `settings.toml` and
 //! `cut_corrections.json`:
 //!
 //! - `cuts.json`: every cut point per seedling and frame [super::cuts]

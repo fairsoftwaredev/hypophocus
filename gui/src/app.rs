@@ -64,7 +64,7 @@ pub struct Experiment {
     pub corrections: Corrections,
     /// Corrections or settings changed since the last analysis
     pub unanalysed: bool,
-    /// Seedlings and groups as saved in plate.toml
+    /// Seedlings and groups as saved in settings.toml
     pub picked: Picked,
     /// ... and as typed in the sidebar
     pub fields: Fields,
@@ -247,7 +247,7 @@ impl Experiment {
         seedlings::resolve(&self.fields, self.max_seedling())
     }
 
-    /// Save the seedling fields to plate.toml, unless something blocks.
+    /// Save the seedling fields to settings.toml, unless something blocks.
     pub fn save_picked(&mut self) {
         let (p, notes) = self.resolve_fields();
         if notes.iter().any(|n| n.level == Level::Block) || p == self.picked {

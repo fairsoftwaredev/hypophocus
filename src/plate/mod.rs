@@ -305,7 +305,7 @@ impl Default for PlatePlot {
 }
 
 /// The settings file `hypophocus init` writes.
-pub const TEMPLATE: &str = include_str!("../../plate.example.toml");
+pub const TEMPLATE: &str = include_str!("../../settings.example.toml");
 
 impl PlateConfig {
     /// Read a settings file. Relative paths in it are relative to the file.
@@ -349,7 +349,7 @@ impl PlateConfig {
         unknown_keys(&chk, &known, "", &mut bad);
         if !bad.is_empty() {
             bail!(
-                "unknown setting(s): {} [see plate.example.toml for the names]",
+                "unknown setting(s): {} [see settings.example.toml for the names]",
                 bad.join(", ")
             );
         }
@@ -1412,8 +1412,8 @@ mod tests {
         let base = std::env::temp_dir().join(format!("hypophocus-paths-{}", std::process::id()));
         let conf = base.join("photos").join("configuration");
         std::fs::create_dir_all(&conf).unwrap();
-        std::fs::write(conf.join("plate.toml"), TEMPLATE).unwrap();
-        let c = PlateConfig::load(&conf.join("plate.toml")).unwrap();
+        std::fs::write(conf.join("settings.toml"), TEMPLATE).unwrap();
+        let c = PlateConfig::load(&conf.join("settings.toml")).unwrap();
         assert_eq!(c.config_dir(), conf);
         assert_eq!(c.data.images, conf.join(".."));
         assert_eq!(c.result_dir(), conf.join("../results"));

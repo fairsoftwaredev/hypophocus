@@ -7,9 +7,9 @@ Ideas agreed on for later, and what is built of them so far.
 **First version built** [`hypophocus-app`, in `gui/`; `cargo build
 --release` builds it with `hypophocus`]:
 - An *Experiments* list: a new experiment gets its own folder [name with
-  spaces as `_`] with a `plate.toml` and a `results` folder. The user then
+  spaces as `_`] with a `settings.toml` and a `results` folder. The user then
   chooses the photo folder, the scale and the hours between photos
-  [saved to `plate.toml`, comments kept].
+  [saved to `settings.toml`, comments kept].
 - The photo viewer with cut correction, arrow-key browsing, and the
   seedling number, photo name and hour always shown [all as described
   below].
@@ -30,11 +30,11 @@ Ideas agreed on for later, and what is built of them so far.
   until it is fixed [changed from the draft: a second group was a warning
   first]. Seedlings are coloured by group in the photo right away.
 - Group colours picked in the sidebar [seven colour-blind-safe ones or
-  any other], saved in `plate.toml` [`[group_colours]`] and used in the
+  any other], saved in `settings.toml` [`[group_colours]`] and used in the
   photo, `group_<name>.png`, `groups_overlay.png` and the timelapse.
   Tab goes through the sidebar from top to bottom.
 - Everything of an experiment is saved in its photo folder:
-  `configuration/` [plate.toml with the experiment's name, corrections,
+  `configuration/` [settings.toml with the experiment's name, corrections,
   cuts.json, midlines.json] and `results/` [`raw_data/`, `plots/` with
   `fits/`, `timelapse/`], so a photo folder can be shared as a whole.
   *Open experiment...* adds one to the app's list. Experiments made the
@@ -95,9 +95,9 @@ The GUI should let the user:
 - **Always show where you are** while correcting: the seedling number, the
   photo name and the hour, e.g. "seedling 14, DSC_0079, hour 23".
 - **Include and exclude seedlings** in a sidebar, as in common web apps.
-  Today this is `select` and `exclude` in `plate.toml`.
+  Today this is `select` and `exclude` in `settings.toml`.
 - **Build groups** in the same sidebar: put seedlings into named groups,
-  e.g. one per genotype. Today this is `[groups]` in `plate.toml`.
+  e.g. one per genotype. Today this is `[groups]` in `settings.toml`.
 - **Sidebar, first draft: plain input fields.**
   - Per group, one field for the name and one for the seedling numbers,
     separated by commas, e.g. `1,4,5,23 ,26`. Spaces are ignored.
@@ -120,7 +120,7 @@ Done as the first step: every run writes the cut points to `cuts.json`
 (automatic and corrected), and reads corrections from
 `cut_corrections.json`, which it never overwrites; `hypophocus clear-cuts` deletes
 all of them, those of one photo, or a single one. The GUI edits that file
-and `select`, `exclude` and `[groups]` in `plate.toml`, then runs `hypophocus run`.
+and `select`, `exclude` and `[groups]` in `settings.toml`, then runs `hypophocus run`.
 `cuts.json` also holds each frame's whole detected midline before cutting,
 so the GUI can show where a point can be dragged to. A correction 1 to 5 mm
 off the line re-traces the midline along the stem to it (first version;
@@ -212,9 +212,9 @@ Open for the re-tracing:
   use, group colours in the app, dashed for not found, dashed orange
   for suggested lines, white / cyan dots and cyan rings for cut points. Fewer, clearer marks and one legend shared by all of them.
 
-- **Settings screen in the app** instead of editing plate.toml: each
+- **Settings screen in the app** instead of editing settings.toml: each
   adjustable setting with an example picture of its effect [before and
-  after]. Decide then whether plate.toml gets a clearer name [e.g.
+  after]. Decide then whether settings.toml gets a clearer name [e.g.
   settings.toml; old experiments must still open].
 - **Find the settings for an experiment automatically:** photo quality
   differs a lot between series [light, contrast, background stripes,

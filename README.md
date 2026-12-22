@@ -92,7 +92,7 @@ or type the path in Terminal].
 
    ```
    photo folder
-   ├── configuration    plate.toml [settings and the experiment's name],
+   ├── configuration    settings.toml [settings and the experiment's name],
    │                    cut_corrections.json, cuts.json, midlines.json
    └── results
        ├── raw_data     every table [CSV] and results.json
@@ -108,7 +108,7 @@ or type the path in Terminal].
    opened [`Documents/HypoPhocus/experiments.toml`]; one that is not
    found any more is marked so and can be taken off the list.
 2. Set the scale [pixels per mm] and the hours between photos. They are
-   saved in `configuration/plate.toml` at once; its other settings [and
+   saved in `configuration/settings.toml` at once; its other settings [and
    comments] stay as they are.
 3. **Run analysis** [the blue button at the bottom]. *Show results*
    below it opens the results folder.
@@ -156,7 +156,7 @@ or type the path in Terminal].
    numbers as in the photo, separated by commas [e.g. `3, 4, 15`; spaces
    don't matter]. *Only these* [empty: all] and *Leave out* pick the
    seedlings; *Add group* makes a named group [e.g. one per genotype].
-   A field is saved to `plate.toml` [`select`, `exclude`, `[groups]`] when
+   A field is saved to `settings.toml` [`select`, `exclude`, `[groups]`] when
    you press Enter or click elsewhere; press *Re-run analysis* to use it.
    - A number typed twice is counted once.
    - A seedling can be in one group only, and a seedling in a group can't
@@ -167,7 +167,7 @@ or type the path in Terminal].
    - The coloured square before a group's name picks its colour: one of
      seven colours that colour-blind readers can tell apart, or any other
      [a square of shades, a strip of hues, or a code like `#0072B2`]. It
-     is saved in `plate.toml` [`[group_colours]`] when the menu closes,
+     is saved in `settings.toml` [`[group_colours]`] when the menu closes,
      and used in the photo, the graphs and the timelapse alike.
    - Tab goes through the sidebar from top to bottom, *Re-run analysis*
      and *Show results* last.
@@ -177,15 +177,15 @@ or type the path in Terminal].
 In the photo folder:
 
 ```bash
-hypophocus init    # configuration/plate.toml with every setting and its default
+hypophocus init    # configuration/settings.toml with every setting and its default
 # edit it: [detection] pix_per_mm = the image scale
-hypophocus run configuration/plate.toml
+hypophocus run configuration/settings.toml
 ```
 
 This gives the same folders as the app [see above]. Relative paths in
-`plate.toml` are relative to the file: `images = ".."` is the photo
+`settings.toml` are relative to the file: `images = ".."` is the photo
 folder, `output = "../results"` the results folder. Corrections,
-`cuts.json` and `midlines.json` are always next to `plate.toml`. A
+`cuts.json` and `midlines.json` are always next to `settings.toml`. A
 24-frame series of 3727 x 3062 photos takes about 30 s on 4 cores.
 
 The scale [`pix_per_mm`] matters for every number in mm: measure it on a
@@ -243,7 +243,7 @@ corrected by hand [with a white ring where the automatic one was], and a
 cyan ring one carried over from a correction in a neighbouring photo.
 `cuts.json` lists every cut point of every seedling and frame.
 
-Corrections go into `cut_corrections.json` next to `plate.toml` [set by
+Corrections go into `cut_corrections.json` next to `settings.toml` [set by
 the app, or by hand]:
 
 ```json
@@ -300,10 +300,10 @@ the app, or by hand]:
 - To delete corrections:
 
   ```bash
-  hypophocus clear-cuts plate.toml                                       # all
-  hypophocus clear-cuts plate.toml --image DSC_0079                      # one photo
-  hypophocus clear-cuts plate.toml --seedling 14                         # one seedling, every photo
-  hypophocus clear-cuts plate.toml --image DSC_0079 --seedling 14 --cut top   # one point
+  hypophocus clear-cuts settings.toml                                       # all
+  hypophocus clear-cuts settings.toml --image DSC_0079                      # one photo
+  hypophocus clear-cuts settings.toml --seedling 14                         # one seedling, every photo
+  hypophocus clear-cuts settings.toml --image DSC_0079 --seedling 14 --cut top   # one point
   ```
 
 ## The fitted curves
@@ -350,7 +350,7 @@ Two things to know:
 
 ## The cut-offs
 
-All are settings in `plate.toml`:
+All are settings in `settings.toml`:
 
 | setting | default | what it does |
 |---|---|---|
@@ -406,7 +406,7 @@ double-click puts each row in one cell: use Excel's text import instead
 [Data > From Text/CSV; on a Mac File > Import], with comma as separator
 and dot as decimal separator.
 
-Folders: `configuration/` is the folder of `plate.toml`; `raw_data/`,
+Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 `plots/` [with `fits/`] and `timelapse/` are in the results folder
 [`data.output`].
 
