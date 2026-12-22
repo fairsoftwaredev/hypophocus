@@ -263,6 +263,11 @@ Open for the re-tracing:
   of a single plate. Each plate is analysed and corrected as now; the
   final analysis compares the plates with each other and takes them
   together as one result per genotype [group].
+- **Groupable experiments / experiment folders** [Sarah's idea; details
+  and questions when we tackle it]: put experiments that belong together
+  into a folder in the app's *Experiments* list. To decide then: whether
+  folders only tidy the list or also exist on the disk, and how they
+  relate to replicate plates [above], which are analysed together.
 - **Scale from a ruler:** for future photos with a ruler in the picture,
   instead of the fixed `pix_per_mm`.
 - **REGR map axis** [revisit later; Sarah first wants to learn more about
