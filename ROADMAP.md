@@ -239,6 +239,16 @@ Open for the re-tracing:
     bright lines [`sato_bright`], so dark seedlings are not found at all;
     the switch could invert the photos before the detection. The
     automatic settings could also tell the two apart by themselves.
+- **Copy the settings from another experiment** [idea; details when we
+  tackle it]: for photos taken the same way, where the settings were
+  already fine-tuned once. A button on the settings screen, next to
+  *Restore default settings*, that offers the experiments in the list [or
+  another settings.toml, e.g. from a colleague] and shows what would
+  change before it does. Copies what is on the settings screen; the
+  groups, selection, colours and corrections belong to the experiment and
+  stay. To decide then: whether the scale and the hours between photos
+  come along [same camera set-up: probably wanted], and whether a new
+  experiment offers it right away.
 - **Replicate plates in one experiment** [idea; details and questions
   when we tackle it]: add a second [maybe third] series of 24 photos to
   an existing experiment when the assay is repeated, to rule out effects
