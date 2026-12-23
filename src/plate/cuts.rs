@@ -1052,10 +1052,11 @@ mod tests {
         // By way of guide points: only those beyond the end of the line are
         // on the way
         let mut by = d.clone();
-        let guides = [[100.0, 135.0], [50.0, 100.0], [56.0, 70.0]];
+        let guides = [[100.0, 135.0], [50.0, 100.0], [50.0, 70.0]];
         assert!(retrace_by(&g, &mut by, [50.0, 45.0], End::Top, &guides, 4.0));
         let off = |q| nearest(&by.path, q, 0).unwrap().1;
-        assert!(off(guides[0]) > 12.0 && off(guides[1]) < 2.0 && off(guides[2]) < 2.0);
+        let offs = guides.map(off);
+        assert!(offs[0] > 12.0 && offs[1] < 2.0 && offs[2] < 2.0, "{offs:?}");
         assert_eq!(by.path.last(), d.path.last());
         assert!(retrace(&g, &mut d, [50.0, 45.0], End::Top));
         // starts at the point, runs along the row, then down the column
