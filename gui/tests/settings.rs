@@ -234,8 +234,9 @@ fn photo_memory_is_kept() {
     let base = root.join("app");
     let before = std::fs::read_to_string(&toml).unwrap();
     assert_eq!(experiments::read_photo_memory(&base), 1.0);
+    h.state_mut().ram = Some(48.0);
     click(&mut h, "Memory");
-    h.get_by_role_and_label(Role::SpinButton, "Memory for the photos")
+    h.get_by_role_and_label(Role::SpinButton, "Memory [RAM] for photos")
         .click();
     h.run_steps(3);
     // Typed: saved once complete, not at the first digit
@@ -244,7 +245,7 @@ fn photo_memory_is_kept() {
         h.run_steps(3);
         assert_eq!(experiments::read_photo_memory(&base), 1.0);
     }
-    h.get_by_label_contains("Best with 64 GB of memory");
+    h.get_by_label_contains("has 48 GB of RAM: with more than 12 GB");
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     assert_eq!(experiments::read_photo_memory(&base), 16.0);

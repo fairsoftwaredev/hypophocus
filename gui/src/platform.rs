@@ -1,5 +1,15 @@
-//! Key names as the user's keyboard shows them. Use these in every text
-//! that names a modifier key, never "Ctrl" or "Alt" written out.
+//! What differs between computers: how much memory they have, and key
+//! names as the user's keyboard shows them. Use these in every text that
+//! names a modifier key, never "Ctrl" or "Alt" written out.
+
+/// How much memory [RAM] this computer has [GB, as sold: Linux and Windows
+/// report a little less]. None: it does not say.
+pub fn ram() -> Option<f64> {
+    let mut s = sysinfo::System::new().ok()?;
+    s.refresh_memory();
+    let gb = (s.total_memory() as f64 / (1u64 << 30) as f64).round();
+    (gb >= 1.0).then_some(gb)
+}
 
 /// The command key: Cmd on a Mac, Ctrl on Windows and Linux. egui's zoom
 /// [Cmd/Ctrl + scroll] and shortcuts use this key.

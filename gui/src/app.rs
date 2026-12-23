@@ -31,6 +31,8 @@ pub struct App {
     photo_memory: f64,
     /// ... changed in its menu, not saved yet
     photo_memory_changed: bool,
+    /// How much memory this computer has [GB], if known
+    pub ram: Option<f64>,
     /// Whether a value or text was being typed in the last frame
     typing: bool,
 }
@@ -119,35 +121,61 @@ fn bytes(gb: f64) -> usize {
     (gb * (1u64 << 30) as f64) as usize
 }
 
-/// What `gb` for the photos means: how many fit, of the experiment open
-/// [size of its photos and how many, once one is loaded], and for what
-/// computer it is.
-fn memory_hints(gb: f64, experiment: Option<([usize; 2], usize)>) -> Vec<String> {
+/// The most memory for the photos that suits a computer with `ram` [GB]: a
+/// quarter of it. The rest is for the analysis and other programs.
+fn suits(ram: f64) -> f64 {
+    (ram / 4.0).round().max(1.0)
+}
+
+/// What `gb` for the photos means: what it is for, whether it is enough
+/// for the experiment open [size of its photos and how many, once one is
+/// loaded], and whether it suits this computer.
+fn memory_hints(
+    gb: f64,
+    experiment: Option<([usize; 2], usize)>,
+    ram: Option<f64>,
+) -> Vec<String> {
     let room = |w, h| bytes(gb) / Memory::photo_bytes(w, h);
-    let photos = |n: usize| format!("{n} photo{}", if n == 1 { "" } else { "s" });
     let fit = match experiment {
-        None => format!("Room for about {} of 12 megapixels.", photos(room(4000, 3000))),
+        None => format!(
+            "{gb} GB is enough for about {} photos of 12 megapixels.",
+            room(4000, 3000)
+        ),
         Some(([w, h], n)) => match room(w, h) {
             r if r >= n => format!(
-                "Room for about {} like these: enough for all {n} of this experiment.",
-                photos(r)
+                "{gb} GB is enough for all {n} photos of this experiment [up to about {r} \
+                 photos of this size]."
             ),
             r => format!(
-                "Room for about {} like these, but this experiment has {n}: the other {} \
-                 are read from disk each time. Slower, with the same results.",
-                photos(r),
-                n - r
+                "{gb} GB is enough for about {r} of the {n} photos of this experiment. The \
+                 analysis still works and gives the same results, but takes longer."
             ),
         },
     };
     vec![
+        "While an experiment is open, the app keeps its photos in the computer's \
+         memory [RAM]. This makes it faster to run the analysis again, e.g. after \
+         a correction."
+            .into(),
         fit,
-        format!(
-            "Best with {} GB of memory or more in this computer. The default is {} GB.",
-            (4.0 * gb).ceil().max(4.0),
-            experiments::PHOTO_MEMORY
-        ),
-        "The photos are kept while the experiment is open, so a re-run is faster.".into(),
+        match ram {
+            Some(ram) if gb > suits(ram) => format!(
+                "This computer has {ram} GB of RAM: with more than {} GB for the photos \
+                 it can get slow. Default: {} GB.",
+                suits(ram),
+                experiments::PHOTO_MEMORY
+            ),
+            Some(ram) => format!(
+                "This computer has {ram} GB of RAM: up to {} GB for the photos is fine. \
+                 Default: {} GB.",
+                suits(ram),
+                experiments::PHOTO_MEMORY
+            ),
+            None => format!(
+                "If the computer gets slow, choose a smaller number. Default: {} GB.",
+                experiments::PHOTO_MEMORY
+            ),
+        },
     ]
 }
 
@@ -167,6 +195,7 @@ impl App {
             analysis_height: 150.0,
             appearance,
             photo_memory,
+            ram: crate::platform::ram(),
             photo_memory_changed: false,
             typing: false,
         }
@@ -756,7 +785,7 @@ impl App {
     fn memory_menu(&mut self, ui: &mut egui::Ui) {
         let r = ui
             .button("Memory")
-            .on_hover_text("How much memory the photos may take");
+            .on_hover_text("How much of the computer's memory [RAM] the photos may use");
         let mut editing = false;
         egui::Popup::menu(&r)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -767,7 +796,7 @@ impl App {
                     // this one should look like the input it is
                     let normal = ui.ctx().global_style().visuals.widgets.inactive;
                     ui.visuals_mut().widgets.inactive = normal;
-                    let l = ui.label("Memory for the photos");
+                    let l = ui.label("Memory [RAM] for photos");
                     let r = ui
                         .add(
                             egui::DragValue::new(&mut self.photo_memory)
@@ -784,8 +813,16 @@ impl App {
                     let size = e.textures.map.values().next()?.1;
                     Some((size, e.frames.len()))
                 });
-                for s in memory_hints(self.photo_memory, of) {
-                    ui.add(egui::Label::new(egui::RichText::new(s).small()).wrap());
+                let too_much = self.ram.is_some_and(|ram| self.photo_memory > suits(ram));
+                for (i, s) in memory_hints(self.photo_memory, of, self.ram)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut s = egui::RichText::new(s).small();
+                    if i == 2 && too_much {
+                        s = s.color(look::warn(ui));
+                    }
+                    ui.add(egui::Label::new(s).wrap());
                 }
             });
         // Once the number is complete: a "1" typed on the way to "16" would
@@ -1409,13 +1446,23 @@ mod tests {
 
     #[test]
     fn memory_hints_follow_the_number() {
-        let first = |gb, e| memory_hints(gb, e).remove(0);
-        assert!(first(1.0, None).starts_with("Room for about 35 photos of 12 megapixels"));
+        let fit = |gb, e| memory_hints(gb, e, None).remove(1);
+        assert!(fit(1.0, None).starts_with("1 GB is enough for about 35 photos"));
         let plate = Some(([3727, 3062], 24));
-        assert!(first(1.0, plate).contains("about 37 photos like these: enough for all 24"));
-        assert!(first(0.5, plate).contains("about 18 photos"));
-        assert!(first(0.5, plate).contains("has 24: the other 6 are read"));
-        assert!(memory_hints(1.0, plate)[1].starts_with("Best with 4 GB"));
-        assert!(memory_hints(4.0, plate)[1].starts_with("Best with 16 GB"));
+        assert!(fit(1.0, plate).contains("for all 24 photos of this experiment [up to about 37"));
+        assert!(fit(0.5, plate).starts_with("0.5 GB is enough for about 18 of the 24 photos"));
+        // By the computer: 16 and 48 GB, a small one, and not known
+        let suited = |gb, ram| memory_hints(gb, plate, ram).remove(2);
+        assert!(suited(1.0, Some(16.0)).contains("has 16 GB of RAM: up to 4 GB"));
+        assert!(suited(6.0, Some(16.0)).contains("more than 4 GB for the photos it can get slow"));
+        assert!(suited(6.0, Some(48.0)).contains("has 48 GB of RAM: up to 12 GB"));
+        assert!(suited(1.0, Some(4.0)).contains("up to 1 GB for the photos is fine"));
+        assert!(suited(1.0, None).starts_with("If the computer gets slow"));
+    }
+
+    #[test]
+    fn this_computer_says_its_memory() {
+        let ram = crate::platform::ram().unwrap();
+        assert!((1.0..100_000.0).contains(&ram), "{ram}");
     }
 }

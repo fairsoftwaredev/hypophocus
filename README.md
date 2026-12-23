@@ -113,16 +113,16 @@ or type the path in Terminal].
    say]. It is saved in the same file, for all experiments. The photo is
    always shown on dark.
 
-   *Memory* beside it sets how much memory the photos may take [1 GB
-   unless you choose otherwise, room for about 35 photos of 12
-   megapixels; the app needs some more for itself]. Below the number it
-   says how many photos like yours fit. While an experiment
-   is open, the app keeps its photos and the lines found in them, so a
-   re-run after a correction takes about a third of the time. Photos
-   beyond the limit are read from disk again: slower, but the results are
-   always the same. For longer series choose more, up to about a quarter
-   of the computer's memory; on a small computer choose less. Saved for
-   this computer, not in the experiment.
+   *Memory* beside it: while an experiment is open, the app keeps its
+   photos in the computer's memory [RAM], so running the analysis again
+   after a correction takes about a third of the time. The number is how
+   much memory the photos may use [1 GB unless you change it, enough for
+   about 35 photos of 12 megapixels; the app needs some more for itself].
+   Below it you see whether that is enough for all photos of your
+   experiment, and how much suits your computer [up to a quarter of its
+   memory]. If it is not enough, the analysis takes longer, but the
+   results are always the same. It is saved for this computer, not in
+   the experiment.
 2. Set the scale [pixels per mm] and the hours between photos. They are
    saved in `configuration/settings.toml` at once; its other settings [and
    comments] stay as they are.
