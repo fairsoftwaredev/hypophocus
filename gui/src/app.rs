@@ -104,6 +104,8 @@ pub struct Experiment {
     memory: Arc<Mutex<Memory>>,
     /// Most memory for those photos [bytes]
     photo_memory: usize,
+    /// What each photo takes of it [bytes]; None: not asked for yet
+    photo_bytes: Option<Vec<usize>>,
     /// When the analysis was started
     started: Option<std::time::Instant>,
     pub log: Vec<String>,
@@ -128,29 +130,35 @@ fn suits(ram: f64) -> f64 {
 }
 
 /// What `gb` for the photos means: what it is for, whether it is enough
-/// for the experiment open [size of its photos and how many, once one is
-/// loaded], and whether it suits this computer.
-fn memory_hints(
-    gb: f64,
-    experiment: Option<([usize; 2], usize)>,
-    ram: Option<f64>,
-) -> Vec<String> {
-    let room = |w, h| bytes(gb) / Memory::photo_bytes(w, h);
-    let fit = match experiment {
-        None => format!(
-            "{gb} GB is enough for about {} photos of 12 megapixels.",
-            room(4000, 3000)
-        ),
-        Some(([w, h], n)) => match room(w, h) {
-            r if r >= n => format!(
-                "{gb} GB is enough for all {n} photos of this experiment [up to about {r} \
-                 photos of this size]."
-            ),
-            r => format!(
-                "{gb} GB is enough for about {r} of the {n} photos of this experiment. The \
-                 analysis still works and gives the same results, but takes longer."
-            ),
-        },
+/// for `photos` [what each photo of the experiment open takes, bytes;
+/// empty: not known], and whether it suits this computer.
+fn memory_hints(gb: f64, photos: &[usize], ram: Option<f64>) -> Vec<String> {
+    let n = photos.len();
+    // Rounded up, so that the number shown is enough
+    let need = (photos.iter().sum::<usize>() as f64 / bytes(0.1) as f64).ceil() / 10.0;
+    let mut left = bytes(gb);
+    let fit = photos
+        .iter()
+        .filter(|&&b| {
+            let fits = b <= left;
+            left -= if fits { b } else { 0 };
+            fits
+        })
+        .count();
+    let fit = if n == 0 {
+        let room = bytes(gb) / Memory::photo_bytes(4000, 3000);
+        format!("{gb} GB is enough for about {room} photos of 12 megapixels.")
+    } else if fit == n {
+        format!(
+            "{gb} GB is enough for all {n} photos of this experiment [they need about \
+             {need} GB]."
+        )
+    } else {
+        format!(
+            "{gb} GB is enough for {fit} of the {n} photos of this experiment [all of \
+             them need about {need} GB]. The analysis still works and gives the same \
+             results, but takes longer."
+        )
     };
     vec![
         "While an experiment is open, the app keeps its photos in the computer's \
@@ -237,6 +245,7 @@ impl App {
             run: None,
             memory: Default::default(),
             photo_memory: bytes(self.photo_memory),
+            photo_bytes: None,
             started: None,
             log: Vec::new(),
             drag: None,
@@ -260,6 +269,7 @@ impl Experiment {
     /// Photos, results and corrections, read again from the files.
     pub fn reload(&mut self) {
         self.frames.clear();
+        self.photo_bytes = None;
         self.frames_error = None;
         self.result_dir = None;
         self.last_run = None;
@@ -809,12 +819,15 @@ impl App {
                     self.photo_memory_changed |= r.changed();
                     editing = r.has_focus() || r.dragged();
                 });
-                let of = self.exp.as_ref().and_then(|e| {
-                    let size = e.textures.map.values().next()?.1;
-                    Some((size, e.frames.len()))
-                });
+                let photos = match &mut self.exp {
+                    Some(e) => e
+                        .photo_bytes
+                        .get_or_insert_with(|| Memory::bytes_of(&e.frames))
+                        .as_slice(),
+                    None => &[],
+                };
                 let too_much = self.ram.is_some_and(|ram| self.photo_memory > suits(ram));
-                for (i, s) in memory_hints(self.photo_memory, of, self.ram)
+                for (i, s) in memory_hints(self.photo_memory, photos, self.ram)
                     .into_iter()
                     .enumerate()
                 {
@@ -1446,13 +1459,20 @@ mod tests {
 
     #[test]
     fn memory_hints_follow_the_number() {
-        let fit = |gb, e| memory_hints(gb, e, None).remove(1);
-        assert!(fit(1.0, None).starts_with("1 GB is enough for about 35 photos"));
-        let plate = Some(([3727, 3062], 24));
-        assert!(fit(1.0, plate).contains("for all 24 photos of this experiment [up to about 37"));
-        assert!(fit(0.5, plate).starts_with("0.5 GB is enough for about 18 of the 24 photos"));
+        let fit = |gb, photos: &[usize]| memory_hints(gb, photos, None).remove(1);
+        assert!(fit(1.0, &[]).starts_with("1 GB is enough for about 35 photos"));
+        let plate = [Memory::photo_bytes(3727, 3062); 24];
+        assert!(fit(1.0, &plate).contains("all 24 photos of this experiment [they need about 0.7"));
+        assert!(fit(0.7, &plate).contains("for all 24 photos"));
+        assert!(fit(0.5, &plate).starts_with("0.5 GB is enough for 18 of the 24 photos"));
+        // Other sizes, also mixed
+        let large = [Memory::photo_bytes(8000, 6000); 24];
+        assert!(fit(1.0, &large).starts_with("1 GB is enough for 8 of the 24 photos"));
+        assert!(fit(1.0, &large).contains("[all of them need about 2.7 GB]"));
+        let mixed = [&plate[..12], &large[..12]].concat();
+        assert!(fit(1.0, &mixed).starts_with("1 GB is enough for 18 of the 24 photos"));
         // By the computer: 16 and 48 GB, a small one, and not known
-        let suited = |gb, ram| memory_hints(gb, plate, ram).remove(2);
+        let suited = |gb, ram| memory_hints(gb, &plate, ram).remove(2);
         assert!(suited(1.0, Some(16.0)).contains("has 16 GB of RAM: up to 4 GB"));
         assert!(suited(6.0, Some(16.0)).contains("more than 4 GB for the photos it can get slow"));
         assert!(suited(6.0, Some(48.0)).contains("has 48 GB of RAM: up to 12 GB"));

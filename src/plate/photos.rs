@@ -51,6 +51,23 @@ impl Memory {
         2 * w * h + 4 * w * h.div_ceil(8)
     }
 
+    /// What each of these photos takes [bytes]: only its size is read, not
+    /// the photo. One that does not say its size counts as the largest of
+    /// the others; empty if none does.
+    pub fn bytes_of(files: &[PathBuf]) -> Vec<usize> {
+        let v: Vec<Option<usize>> = files
+            .iter()
+            .map(|f| {
+                let (w, h) = ::image::image_dimensions(f).ok()?;
+                Some(Self::photo_bytes(w as usize, h as usize))
+            })
+            .collect();
+        let Some(largest) = v.iter().flatten().max().copied() else {
+            return Vec::new();
+        };
+        v.into_iter().map(|b| b.unwrap_or(largest)).collect()
+    }
+
     /// Another limit; photos kept beyond it are dropped right away.
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit;
@@ -219,6 +236,11 @@ mod tests {
             .collect();
         // Room for two of them
         let mut memory = Memory::new(2 * Memory::photo_bytes(70, 90));
+        let one = Memory::photo_bytes(70, 90);
+        assert_eq!(Memory::bytes_of(&files), [one; 3]);
+        let missing = [files[0].clone(), dir.join("none.png")];
+        assert_eq!(Memory::bytes_of(&missing), [one; 2]);
+        assert!(Memory::bytes_of(&missing[1..]).is_empty());
         let photos = Photos::new(&files, &mut memory);
         for _ in 0..2 {
             for f in 0..3 {
