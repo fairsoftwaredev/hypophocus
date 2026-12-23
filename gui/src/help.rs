@@ -1,8 +1,9 @@
 //! The "How to correct" window: what the marks on the photo mean and how
 //! each correction is made, step by step, with a picture per step in the
 //! style of the settings screen. A window of its own on the desktop, so it
-//! can lie beside the app, on a second screen too, while the photo is
-//! worked on. It closes with the app.
+//! can be dragged off the photo, onto a second screen too, while the photo
+//! is worked on. Where the two overlap it lies on top. It closes with the
+//! app.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use crate::figures::{self as fig, Mark, Pic};
 use crate::look;
 use crate::platform::{COMMAND, DELETE};
-use egui::{pos2, vec2, Pos2, RichText, Vec2, ViewportBuilder, ViewportClass, ViewportId};
+use egui::{vec2, Pos2, RichText, Vec2, ViewportBuilder, ViewportClass, ViewportId, WindowLevel};
 
 pub const TITLE: &str = "How to correct";
 
@@ -33,6 +34,8 @@ pub struct Help {
     start: (Option<Pos2>, Option<Vec2>),
     /// Where it is now, for the next time
     last: (Option<Pos2>, Option<Vec2>),
+    /// When the app was last the one in use [see level]
+    used: f64,
 }
 
 fn id() -> ViewportId {
@@ -50,9 +53,11 @@ impl Help {
         } else {
             self.open = true;
             self.close.store(false, Ordering::Relaxed);
-            let (app, screen) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().monitor_size));
-            let beside = app.zip(screen).and_then(|(app, screen)| beside(app, screen));
-            self.start = (self.last.0.or(beside), self.last.1);
+            // Over the photo, not over the sidebar with its buttons
+            let app = ctx.input(|i| i.viewport().outer_rect);
+            let photo = app.map(|r| r.min + vec2(330.0, 80.0));
+            self.start = (self.last.0.or(photo), self.last.1);
+            self.used = ctx.input(|i| i.time);
         }
     }
 
@@ -67,6 +72,12 @@ impl Help {
             inside(ctx, &mut self.open);
             return;
         }
+        // [first, also in the frame that closes it]
+        let now = ctx.viewport_for(id(), |v| {
+            let v = v.input.viewport();
+            (v.outer_rect.map(|r| r.min), v.inner_rect.map(|r| r.size()))
+        });
+        self.last = (now.0.or(self.last.0), now.1.or(self.last.1));
         if self.close.swap(false, Ordering::Relaxed) {
             self.open = false;
             return;
@@ -74,6 +85,7 @@ impl Help {
         let mut b = ViewportBuilder::default()
             .with_title(TITLE)
             .with_icon(crate::platform::icon())
+            .with_window_level(self.level(ctx))
             .with_inner_size(self.start.1.unwrap_or(SIZE))
             .with_min_inner_size([420.0, 300.0]);
         if let Some(p) = self.start.0 {
@@ -94,32 +106,34 @@ impl Help {
             });
             if done {
                 close.store(true, Ordering::Relaxed);
+            }
+            // The app closes it, and says whether it stays on top
+            if done || ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(_)))) {
                 ui.ctx().request_repaint_of(ViewportId::ROOT);
             }
         });
-        let now = ctx.viewport_for(id(), |v| {
-            let v = v.input.viewport();
-            (v.outer_rect.map(|r| r.min), v.inner_rect.map(|r| r.size()))
-        });
-        self.last = (now.0.or(self.last.0), now.1.or(self.last.1));
     }
-}
 
-/// Where the window fits beside the app's on the same screen, right or
-/// left of it; none: no room, or the app is on another screen than the
-/// first [its place among the screens is not known].
-fn beside(app: egui::Rect, screen: Vec2) -> Option<Pos2> {
-    const GAP: f32 = 8.0;
-    if !egui::Rect::from_min_size(Pos2::ZERO, screen).contains(app.center()) {
-        return None;
-    }
-    let y = app.min.y.clamp(0.0, (screen.y - SIZE.y).max(0.0));
-    if app.max.x + GAP + SIZE.x <= screen.x {
-        Some(pos2(app.max.x + GAP, y))
-    } else if app.min.x - GAP - SIZE.x >= 0.0 {
-        Some(pos2(app.min.x - GAP - SIZE.x, y))
-    } else {
-        None
+    /// In front of the app. The system only knows "in front of every
+    /// window", so only as long as the app or this window is the one in
+    /// use: in another program it must not be in the way.
+    fn level(&mut self, ctx: &egui::Context) -> WindowLevel {
+        // Going from one of the two windows to the other, neither is in use
+        // for a moment
+        const MOMENT: f64 = 0.3;
+        let here = |v: ViewportId| ctx.viewport_for(v, |v| v.input.viewport().focused == Some(true));
+        let now = ctx.input(|i| i.time);
+        if here(ViewportId::ROOT) || here(id()) {
+            self.used = now;
+            return WindowLevel::AlwaysOnTop;
+        }
+        let left = MOMENT - (now - self.used);
+        if left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
     }
 }
 
@@ -283,22 +297,4 @@ fn steps(ui: &mut egui::Ui, steps: &[Step]) {
             });
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use egui::Rect;
-
-    #[test]
-    fn opens_beside_the_app_where_there_is_room() {
-        let app = |x: f32| Rect::from_min_size(pos2(x, 50.0), vec2(1400.0, 900.0));
-        let wide = vec2(2560.0, 1440.0);
-        assert_eq!(beside(app(100.0), wide), Some(pos2(1508.0, 50.0)));
-        assert_eq!(beside(app(1100.0), wide), Some(pos2(312.0, 50.0)));
-        assert_eq!(beside(app(600.0), wide), None);
-        assert_eq!(beside(app(20.0), vec2(1512.0, 982.0)), None);
-        // On a second screen
-        assert_eq!(beside(app(2700.0), wide), None);
-    }
 }

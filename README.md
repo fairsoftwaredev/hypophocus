@@ -151,9 +151,9 @@ or type the path in Terminal].
    are yours. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
    - *How to correct...* in the sidebar opens a window with every
-     correction step by step, in pictures. It is a window of its own: put
-     it beside the app or on a second screen, and go on working on the
-     photo. It closes with the app.
+     correction step by step, in pictures. It is a window of its own, in
+     front of the app: drag it off the photo, or onto a second screen, and
+     go on working. It closes with the app.
    - **Line too short?** Drag its top dot to the tip, however far it is. A
      dashed line shows that it is not connected yet; the next run follows
      the stem to it. Where that goes a wrong way, pull the line onto the
