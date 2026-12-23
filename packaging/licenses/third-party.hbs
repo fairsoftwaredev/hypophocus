@@ -1,0 +1,29 @@
+Third-party licenses
+====================
+
+HypoPhocus itself is under the MIT license: see LICENSE.
+
+The app also contains the open-source building blocks listed here. Below
+each license text are the building blocks it is for, with the place their
+source code is at; they are used unchanged. Some are only in the Mac,
+the Windows or the Linux app. The licenses of the fonts are at the end. The Rust standard library
+[https://github.com/rust-lang/rust] is in the app as well, under
+"MIT OR Apache-2.0", with the texts below.
+
+{{#each overview}}
+  {{{name}}} [{{{id}}}]: {{count}}
+{{/each}}
+
+{{#each licenses}}
+================================================================================
+{{{name}}} [{{{id}}}]
+
+For:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}}, {{{crate.repository}}}{{/if}}{{#if crate.authors}} [by {{#each crate.authors}}{{#unless @first}}, {{/unless}}{{{this}}}{{/each}}]{{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+
+{{/each}}

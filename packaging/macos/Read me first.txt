@@ -20,3 +20,6 @@ https://github.com/fairsoftwaredev/hypophocus
 
 Your experiments are listed in Documents/HypoPhocus. All results of an
 experiment are saved in its photo folder.
+
+HypoPhocus is free software under the MIT license. The folder Licenses has
+its text, and those of the open-source building blocks and fonts in it.

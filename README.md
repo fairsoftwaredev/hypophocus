@@ -563,3 +563,8 @@ one.
 HypoQuantyl was used in: [Separate sites of action for cry1 and phot1
 blue-light receptors in the Arabidopsis hypocotyl](https://www.cell.com/current-biology/fulltext/S0960-9822(24)01562-8),
 Current Biology [2024].
+
+HypoPhocus is under the MIT license as well [`LICENSE`]. The ready-made
+downloads have a folder *Licenses* with it and with the licenses of the
+open-source building blocks and fonts in the app
+[`packaging/licenses/`].

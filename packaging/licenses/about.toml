@@ -1,0 +1,38 @@
+# Which licenses the building blocks of HypoPhocus may have, for the list of
+# their texts that goes into each download [third-party.hbs, made by
+# cargo-about in .github/workflows/downloads.yml]. A building block with any
+# other license stops the build there: look at it first, then add it here.
+#
+# By hand, from the project's folder:
+#   cargo about generate -c packaging/licenses/about.toml \
+#     -m gui/Cargo.toml packaging/licenses/third-party.hbs
+
+# Where there is a choice, the first one here is taken: Apache-2.0 before
+# MIT, because its text needs no copyright line of each building block [some
+# do not come with their own MIT text].
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # the app's fonts
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    # option-ext [Windows only]: unchanged, source at the link in the list
+    "MPL-2.0",
+]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+# Only what the building blocks bring along, nothing asked online
+no-clearly-defined = true
+# Not part of the app: only needed to build and test it
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

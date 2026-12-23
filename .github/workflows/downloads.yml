@@ -10,6 +10,9 @@
 # - "Run workflow" on the Actions page builds them without a Release; the
 #   files are then under the run's Artifacts.
 #
+# Each download has a folder "Licenses": HypoPhocus's own license and those
+# of the open-source building blocks and fonts in the app [job "licenses"].
+#
 # The apps are not signed [no Apple or Microsoft certificate], so each
 # download has a "Read me first.txt" on how to open it the first time.
 
@@ -29,9 +32,38 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  licenses:
+    name: License texts
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout cannot fetch this repository: it uses SHA-256 commit
+      # IDs [git init --object-format=sha256]
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+      - run: rustup update stable && rustup default stable
+      - run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      # HypoPhocus's own license, and those of everything else in the app
+      - run: |
+          set -euo pipefail
+          mkdir Licenses
+          cp LICENSE Licenses/LICENSE.txt
+          bash packaging/licenses/make.sh Licenses/THIRD-PARTY-LICENSES.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: Licenses
+          if-no-files-found: error
+
   mac:
     name: Mac [Apple silicon]
     if: github.event_name != 'release'
+    needs: licenses
     runs-on: macos-latest
     steps:
       # actions/checkout cannot fetch this repository: it uses SHA-256 commit
@@ -45,6 +77,10 @@ jobs:
           git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: Licenses
       - name: App bundle and disk image
         run: |
           set -euo pipefail
@@ -53,6 +89,8 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/release/hypophocus-app "$APP/Contents/MacOS/HypoPhocus"
           cp gui/assets/icon.icns "$APP/Contents/Resources/HypoPhocus.icns"
+          # [in the app itself, too: only that is copied to Applications]
+          cp -R Licenses "$APP/Contents/Resources/"
           sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
           plutil -lint "$APP/Contents/Info.plist"
           # ad-hoc signature [no certificate]: Apple silicon needs at least this
@@ -62,6 +100,7 @@ jobs:
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
           cp "packaging/macos/Read me first.txt" dmg/
+          cp -R Licenses dmg/
           hdiutil create -volname HypoPhocus -srcfolder dmg -ov -format UDZO \
             "HypoPhocus-$VERSION-mac-apple-silicon.dmg"
       - uses: actions/upload-artifact@v7
@@ -73,6 +112,7 @@ jobs:
   windows:
     name: Windows
     if: github.event_name != 'release'
+    needs: licenses
     runs-on: windows-latest
     defaults:
       run:
@@ -89,6 +129,10 @@ jobs:
           git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: Licenses
       - name: ZIP
         run: |
           set -euo pipefail
@@ -96,6 +140,7 @@ jobs:
           mkdir HypoPhocus
           cp target/release/hypophocus-app.exe HypoPhocus/HypoPhocus.exe
           cp "packaging/windows/Read me first.txt" HypoPhocus/
+          cp -R Licenses HypoPhocus/
           7z a -tzip "HypoPhocus-$VERSION-windows.zip" HypoPhocus
       - uses: actions/upload-artifact@v7
         with:
@@ -106,6 +151,7 @@ jobs:
   linux:
     name: Linux
     if: github.event_name != 'release'
+    needs: licenses
     # a fixed Ubuntu version rather than ubuntu-latest, so a new image only
     # comes through a deliberate update [Renovate opens one]
     runs-on: ubuntu-24.04
@@ -121,6 +167,10 @@ jobs:
           git log -1 --format='%H %s'
       - run: rustup update stable && rustup default stable
       - run: cargo build --release --locked -p hypophocus-app
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: Licenses
       - name: Archive
         run: |
           set -euo pipefail
@@ -130,6 +180,7 @@ jobs:
           cp target/release/hypophocus-app "$DIR/HypoPhocus"
           cp gui/assets/icon-256.png "$DIR/HypoPhocus.png"
           cp packaging/linux/README.txt "$DIR/"
+          cp -R Licenses "$DIR/"
           tar czf "$DIR.tar.gz" "$DIR"
       - uses: actions/upload-artifact@v7
         with:
@@ -171,7 +222,7 @@ jobs:
             echo "Tag $TAG does not match the version in gui/Cargo.toml [$VERSION]"
             exit 1
           fi
-          gh release create "$TAG" downloads/* --draft --verify-tag \
+          gh release create "$TAG" downloads/HypoPhocus-* --draft --verify-tag \
             --title "HypoPhocus $VERSION" --notes-file packaging/release-notes.md
 
   crates:
