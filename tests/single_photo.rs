@@ -45,6 +45,7 @@ fn final_bending_from_one_photo() {
     std::fs::create_dir_all(&dir).unwrap();
     photo().save(dir.join("last.png")).unwrap();
     let mut cfg = PlateConfig::default();
+    cfg.dir = dir.clone();
     cfg.data.images = dir.clone();
     cfg.data.extension = "png".into();
     cfg.data.output = dir.join("results");
