@@ -35,3 +35,14 @@ pub const DELETE: &str = if cfg!(target_os = "macos") {
 } else {
     "Delete"
 };
+
+/// The window and Dock/taskbar icon [gui/assets/icon.svg]. The Mac one
+/// keeps the margin every Mac icon has; elsewhere the picture fills more.
+pub fn icon() -> egui::IconData {
+    let png: &[u8] = if cfg!(target_os = "macos") {
+        include_bytes!("../assets/icon-mac-256.png")
+    } else {
+        include_bytes!("../assets/icon-256.png")
+    };
+    eframe::icon_data::from_png_bytes(png).unwrap_or_default()
+}

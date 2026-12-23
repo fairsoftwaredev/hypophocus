@@ -23,8 +23,8 @@ pub struct App {
     pub exp: Option<Experiment>,
     /// Asks before deleting all corrections
     confirm_clear_all: bool,
-    /// The "How to correct" window is open
-    pub help: bool,
+    /// The "How to correct" window
+    pub help: crate::help::Help,
     /// Height of the analysis at the bottom of the sidebar [last frame]
     analysis_height: f32,
     /// Light, dark or like the system
@@ -202,7 +202,7 @@ impl App {
             missing: None,
             exp: None,
             confirm_clear_all: false,
-            help: false,
+            help: Default::default(),
             analysis_height: 150.0,
             appearance,
             photo_memory,
@@ -720,9 +720,10 @@ impl App {
             && !egui::Popup::is_any_open(&ctx)
             && !self.typing;
         let dragging = self.exp.as_ref().is_some_and(|e| e.drag.is_some());
-        let close_help = esc && self.help && !dragging;
+        // [the help window, where it is one of its own, only closes there]
+        let close_help = esc && self.help.open && ctx.embed_viewports() && !dragging;
         if close_help {
-            self.help = false;
+            self.help.open = false;
         }
         if let Some(e) = self.exp.as_mut().filter(|e| esc && !close_help && e.drag.is_none()) {
             // On the settings screen: back to the photos
@@ -765,8 +766,10 @@ impl App {
                 Some(e) => viewer::show(ui, e),
                 }
             });
-        if self.help && self.exp.is_some() {
-            crate::help::show(&ctx, &mut self.help);
+        if self.exp.is_some() {
+            self.help.show(&ctx);
+        } else {
+            self.help.open = false;
         }
         self.typing = ctx.text_edit_focused();
     }
@@ -1016,7 +1019,7 @@ fn experiment_panel(
     ui: &mut egui::Ui,
     e: &mut Experiment,
     confirm_clear_all: &mut bool,
-    help: &mut bool,
+    help: &mut crate::help::Help,
 ) {
     // Photos
     ui.label(egui::RichText::new("Photos").strong());
@@ -1181,7 +1184,7 @@ fn experiment_panel(
         }
         ui.add_space(4.0);
         if ui.button("How to correct...").clicked() {
-            *help = !*help;
+            help.button(ui.ctx());
         }
     }
 }

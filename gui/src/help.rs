@@ -1,11 +1,16 @@
 //! The "How to correct" window: what the marks on the photo mean and how
 //! each correction is made, step by step, with a picture per step in the
-//! style of the settings screen. It can stay open beside the photo.
+//! style of the settings screen. A window of its own on the desktop, so it
+//! can lie beside the app, on a second screen too, while the photo is
+//! worked on. It closes with the app.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use crate::figures::{self as fig, Mark, Pic};
 use crate::look;
 use crate::platform::{COMMAND, DELETE};
-use egui::RichText;
+use egui::{pos2, vec2, Pos2, RichText, Vec2, ViewportBuilder, ViewportClass, ViewportId};
 
 pub const TITLE: &str = "How to correct";
 
@@ -15,26 +20,130 @@ type Step = (fn(&Pic), &'static str, &'static str);
 /// Size of the sentences below the pictures.
 const NOTE: f32 = 12.5;
 
-/// The window; `open` is set to false when it is closed.
-pub fn show(ctx: &egui::Context, open: &mut bool) {
+const SIZE: Vec2 = vec2(780.0, 700.0);
+
+/// The window: whether it is open, and where.
+#[derive(Default)]
+pub struct Help {
+    pub open: bool,
+    /// Set by the window when it is closed there
+    close: Arc<AtomicBool>,
+    /// Where it was opened [none: where the system puts it], and its size:
+    /// the same as long as it is open, or it would jump back there
+    start: (Option<Pos2>, Option<Vec2>),
+    /// Where it is now, for the next time
+    last: (Option<Pos2>, Option<Vec2>),
+}
+
+fn id() -> ViewportId {
+    ViewportId::from_hash_of("how_to_correct")
+}
+
+impl Help {
+    /// The button: opens the window, or brings it to the front.
+    pub fn button(&mut self, ctx: &egui::Context) {
+        if ctx.embed_viewports() {
+            self.open = !self.open;
+        } else if self.open {
+            ctx.send_viewport_cmd_to(id(), egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(id(), egui::ViewportCommand::Focus);
+        } else {
+            self.open = true;
+            self.close.store(false, Ordering::Relaxed);
+            let (app, screen) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().monitor_size));
+            let beside = app.zip(screen).and_then(|(app, screen)| beside(app, screen));
+            self.start = (self.last.0.or(beside), self.last.1);
+        }
+    }
+
+    /// Call in every frame in which the window may be seen.
+    pub fn show(&mut self, ctx: &egui::Context) {
+        if !self.open {
+            return;
+        }
+        // Where the system has no windows of their own, and in the tests:
+        // inside the app
+        if ctx.embed_viewports() {
+            inside(ctx, &mut self.open);
+            return;
+        }
+        if self.close.swap(false, Ordering::Relaxed) {
+            self.open = false;
+            return;
+        }
+        let mut b = ViewportBuilder::default()
+            .with_title(TITLE)
+            .with_icon(crate::platform::icon())
+            .with_inner_size(self.start.1.unwrap_or(SIZE))
+            .with_min_inner_size([420.0, 300.0]);
+        if let Some(p) = self.start.0 {
+            b = b.with_position(p);
+        }
+        let close = self.close.clone();
+        ctx.show_viewport_deferred(id(), b, move |ui, class| {
+            if class == ViewportClass::EmbeddedWindow {
+                content(ui);
+                return;
+            }
+            egui::CentralPanel::default().show(ui, scrolled);
+            // Closed with its X, Escape, or Cmd/Ctrl + W
+            let done = ui.input(|i| {
+                i.viewport().close_requested()
+                    || i.key_pressed(egui::Key::Escape)
+                    || (i.modifiers.command && i.key_pressed(egui::Key::W))
+            });
+            if done {
+                close.store(true, Ordering::Relaxed);
+                ui.ctx().request_repaint_of(ViewportId::ROOT);
+            }
+        });
+        let now = ctx.viewport_for(id(), |v| {
+            let v = v.input.viewport();
+            (v.outer_rect.map(|r| r.min), v.inner_rect.map(|r| r.size()))
+        });
+        self.last = (now.0.or(self.last.0), now.1.or(self.last.1));
+    }
+}
+
+/// Where the window fits beside the app's on the same screen, right or
+/// left of it; none: no room, or the app is on another screen than the
+/// first [its place among the screens is not known].
+fn beside(app: egui::Rect, screen: Vec2) -> Option<Pos2> {
+    const GAP: f32 = 8.0;
+    if !egui::Rect::from_min_size(Pos2::ZERO, screen).contains(app.center()) {
+        return None;
+    }
+    let y = app.min.y.clamp(0.0, (screen.y - SIZE.y).max(0.0));
+    if app.max.x + GAP + SIZE.x <= screen.x {
+        Some(pos2(app.max.x + GAP, y))
+    } else if app.min.x - GAP - SIZE.x >= 0.0 {
+        Some(pos2(app.min.x - GAP - SIZE.x, y))
+    } else {
+        None
+    }
+}
+
+fn scrolled(ui: &mut egui::Ui) {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width() - 12.0);
+            content(ui);
+        });
+}
+
+fn inside(ctx: &egui::Context, open: &mut bool) {
     let room = ctx.content_rect();
     egui::Window::new(TITLE)
         .open(open)
         .collapsible(false)
         .resizable(true)
-        .default_width(780.0f32.min(room.width() - 60.0))
-        .default_height(700.0f32.min(room.height() - 80.0))
+        .default_width(SIZE.x.min(room.width() - 60.0))
+        .default_height(SIZE.y.min(room.height() - 80.0))
         .min_width(420.0)
         // Over the photo, not over the sidebar with its buttons
         .default_pos(egui::pos2(330.0f32.min(room.width() * 0.3), 40.0))
-        .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 12.0);
-                    content(ui);
-                });
-        });
+        .show(ctx, scrolled);
 }
 
 fn content(ui: &mut egui::Ui) {
@@ -129,7 +238,7 @@ fn content(ui: &mut egui::Ui) {
             for (keys, what) in [
                 ("Left / right arrow".to_string(), "previous / next photo"),
                 ("Up / down arrow".to_string(), "previous / next seedling"),
-                ("Esc".to_string(), "no seedling selected; closes this window first"),
+                ("Esc".to_string(), "no seedling selected; pressed in this window: closes it"),
                 ("Scroll, or swipe with two fingers".to_string(), "move the photo; with Shift: sideways"),
                 (format!("{COMMAND} + scroll, or pinch"), "zoom in and out"),
                 ("Hold Space and drag".to_string(), "move the photo with the mouse"),
@@ -174,4 +283,22 @@ fn steps(ui: &mut egui::Ui, steps: &[Step]) {
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Rect;
+
+    #[test]
+    fn opens_beside_the_app_where_there_is_room() {
+        let app = |x: f32| Rect::from_min_size(pos2(x, 50.0), vec2(1400.0, 900.0));
+        let wide = vec2(2560.0, 1440.0);
+        assert_eq!(beside(app(100.0), wide), Some(pos2(1508.0, 50.0)));
+        assert_eq!(beside(app(1100.0), wide), Some(pos2(312.0, 50.0)));
+        assert_eq!(beside(app(600.0), wide), None);
+        assert_eq!(beside(app(20.0), vec2(1512.0, 982.0)), None);
+        // On a second screen
+        assert_eq!(beside(app(2700.0), wide), None);
+    }
 }

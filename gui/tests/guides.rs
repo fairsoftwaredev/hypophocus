@@ -151,10 +151,10 @@ fn pull_move_and_remove() {
     h.step();
     click(&mut h, (310.0, 450.0), PointerButton::Secondary);
     assert_eq!(saved("p0").len(), 1);
-    assert!(h.state().help && h.state().exp.as_ref().unwrap().seedling.is_some());
+    assert!(h.state().help.open && h.state().exp.as_ref().unwrap().seedling.is_some());
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(!h.state().help && h.state().exp.as_ref().unwrap().seedling.is_some());
+    assert!(!h.state().help.open && h.state().exp.as_ref().unwrap().seedling.is_some());
     click(&mut h, (310.0, 450.0), PointerButton::Secondary);
     assert!(saved("p0").is_empty(), "closed: the point can be reached again");
     std::fs::remove_dir_all(&root).unwrap();
