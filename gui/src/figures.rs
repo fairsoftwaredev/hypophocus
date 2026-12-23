@@ -1189,6 +1189,44 @@ fn right_line(p: &Pic) {
     p.dot(v[v.len() - 1], CYAN);
 }
 
+/// How many points of the bent stem the line that is too short has.
+const FOUND: usize = 8;
+
+/// Only the lowest part of the stem was found: the top dot dragged on to
+/// the tip, dashed until the next run.
+pub fn short_dragged(p: &Pic) {
+    bent_stem(p);
+    let (v, _) = bent();
+    let (end, tip) = (v[FOUND], v[v.len() - 1]);
+    p.line(&v[..=FOUND], 3.0, RED);
+    p.dashed(&[end, tip], 1.5, CYAN);
+    p.dot(v[0], WHITE);
+    p.painter
+        .circle_stroke(p.at(end), 5.0 * p.k, Stroke::new(1.5 * p.k, Color32::BLACK));
+    p.dot(tip, CYAN);
+    mouse(p, (tip.0 + 2.0, tip.1 + 3.0));
+    press(p, (222.0, 60.0), Button::Left);
+}
+
+/// After the run: along the stem up to the dot.
+pub fn short_done(p: &Pic) {
+    bent_stem(p);
+    right_line(p);
+}
+
+/// Took a wrong way: led along the stem by two guide points.
+pub fn short_guided(p: &Pic) {
+    bent_stem(p);
+    let (v, l) = bent();
+    p.dashed(&l[14..], 1.5, pale(0.75));
+    right_line(p);
+    dragged(p, GRABBED, (PULLED.0 - 7.0, PULLED.1 + 4.2));
+    diamond(p, v[12], true);
+    diamond(p, PULLED, true);
+    mouse(p, (PULLED.0 + 2.0, PULLED.1 + 3.0));
+    press(p, (222.0, 60.0), Button::Left);
+}
+
 pub fn guide_grab(p: &Pic) {
     bent_stem(p);
     wrong_line(p);
@@ -1272,6 +1310,7 @@ pub enum Mark {
     Ring,
     Diamond,
     Dashed,
+    NotYet,
 }
 
 pub fn mark(painter: &egui::Painter, rect: Rect, m: Mark) {
@@ -1281,6 +1320,11 @@ pub fn mark(painter: &egui::Painter, rect: Rect, m: Mark) {
     let black = Stroke::new(2.0, Color32::BLACK);
     if m == Mark::Dashed {
         painter.extend(Shape::dashed_line(&ends, Stroke::new(3.0, ORANGE), 7.0, 5.0));
+        return;
+    }
+    if m == Mark::NotYet {
+        painter.extend(Shape::dashed_line(&ends, Stroke::new(1.5, CYAN), 6.0, 5.0));
+        painter.circle(ends[1] - egui::vec2(3.0, 0.0), 5.5, CYAN, black);
         return;
     }
     painter.line_segment(ends, Stroke::new(3.0, RED));

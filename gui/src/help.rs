@@ -54,6 +54,7 @@ fn content(ui: &mut egui::Ui) {
                 (Mark::Cyan, "Cyan dot", "The same, put there by you."),
                 (Mark::Ring, "Cyan ring", "Taken over from your correction in a nearby photo."),
                 (Mark::Diamond, "Cyan diamond", "A guide point of yours: the line must pass here."),
+                (Mark::NotYet, "Dashed cyan line", "Your dot is off the line: the next run follows the stem to it."),
                 (Mark::Dashed, "Dashed orange line", "Only a suggestion: not counted until you accept it."),
             ] {
                 let (rect, _) =
@@ -68,20 +69,32 @@ fn content(ui: &mut egui::Ui) {
         });
 
     heading(ui, "The line starts or ends in the wrong place");
-    ui.label("Drag the dot. The top one belongs just below the cotyledons, the bottom one where the root begins.");
+    ui.label("Drag the dot. The top one belongs just below the cotyledons, the bottom one where the root begins. Zoom in and place the top one with care: the tip angle is measured just below it.");
     steps(ui, &[
         (fig::cut_wrong, "1. Find the dot", "Here the line runs on into the cotyledons."),
         (fig::cut_dragged, "2. Drag it", "Hold the left mouse button and move. A magnifier shows the exact spot."),
-        (fig::cut_right, "3. Let go", "The dot is cyan now: corrected by you. A dashed line to it? The next run follows the stem there."),
+        (fig::cut_right, "3. Let go", "The dot is cyan now: corrected by you."),
     ]);
 
+    heading(ui, "The line is too short");
+    ui.label("Where the stem is faint or bends sharply, the line can stop far below the cotyledons. Drag its dot all the way, however far it is.");
+    steps(ui, &[
+        (fig::short_dragged, "1. Drag the dot to the tip", "Hold the left mouse button and move. A dashed line shows that it is not connected yet."),
+        (fig::short_done, "2. Press \"Re-run analysis\"", "The line now follows the stem up to your dot."),
+        (fig::short_guided, "3. Only if it went a wrong way", "Pull the line onto the stem at one or more spots [see below], and re-run."),
+    ]);
+    ui.add_space(6.0);
+    ui.label("Found in two pieces, each with its own number? Correct the lower one, and enter the number of the other one under \"Leave out\" in the sidebar.");
+
     heading(ui, "The line runs beside the stem");
-    ui.label("Pull the line itself onto the stem, also up from its end when it is too short. This adds a guide point, and it counts for this photo only.");
+    ui.label("Pull the line itself onto the stem. This adds a guide point, and it counts for this photo only.");
     steps(ui, &[
         (fig::guide_grab, "1. Point at the red line", "A small hollow diamond shows where you can grab it."),
         (fig::guide_pull, "2. Pull it onto the stem", "Hold the left mouse button and move. The line follows as a smooth curve."),
         (fig::guide_done, "3. Let go", "Drag the diamond to move it. Still not right? Pull at a second spot."),
     ]);
+    ui.add_space(6.0);
+    ui.label("A dot or diamond far away, on the line of the seedling next to it, is not used. The app tells you while you drag it there.");
 
     heading(ui, "Undo a correction");
     ui.label(format!(

@@ -153,6 +153,10 @@ or type the path in Terminal].
    - *How to correct...* in the sidebar opens a window with every
      correction step by step, in pictures; it can stay open beside the
      photo.
+   - **Line too short?** Drag its top dot to the tip, however far it is. A
+     dashed line shows that it is not connected yet; the next run follows
+     the stem to it. Where that goes a wrong way, pull the line onto the
+     stem [next point] and run again.
    - **Line beside the stem?** Grab the line itself and pull it onto the
      stem. A cyan diamond [a *guide point*] marks the spot; the line now
      passes through it as a smooth curve, and is drawn while you pull just
