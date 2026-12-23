@@ -168,6 +168,40 @@ pub fn tip_angle(m: &[[f64; 2]], p: &BendingParams, pix_per_mm: f64) -> Option<f
     Some(angle(ux, uy, sign))
 }
 
+/// Direction of the rest of the stem [degrees, as `tip_angle`]: the one
+/// most of it has, whatever its bent top and the bend at its base do. The
+/// median direction of the line below the part measured for the tip, over
+/// 1 mm at a time. None when less than 2 mm are left there.
+pub fn stem_direction(m: &[[f64; 2]], p: &BendingParams, pix_per_mm: f64) -> Option<f64> {
+    let sign = p.sign().ok()?;
+    let q = from_apex(m, STEP_MM * pix_per_mm);
+    let below = ((p.skip_mm + p.length_mm) / STEP_MM).round() as usize;
+    let mm = (1.0 / STEP_MM).round() as usize;
+    let q = q.get(below..).filter(|q| q.len() > 2 * mm)?;
+    let to = |a: [f64; 2], b: [f64; 2]| angle(a[0] - b[0], a[1] - b[1], sign);
+    // Around the way from its base to its top, so that no direction jumps
+    // from 180 to -180
+    let whole = to(q[0], q[q.len() - 1]);
+    let mut turns: Vec<f64> = (mm..q.len())
+        .map(|i| half_turn(to(q[i - mm], q[i]) - whole))
+        .collect();
+    turns.sort_by(f64::total_cmp);
+    let n = turns.len();
+    Some(half_turn(whole + 0.5 * (turns[(n - 1) / 2] + turns[n / 2])))
+}
+
+/// How far the tip is bent away from the rest of the stem [degrees, + to
+/// the positive side].
+pub fn tip_bending(m: &[[f64; 2]], p: &BendingParams, pix_per_mm: f64) -> Option<f64> {
+    let stem = stem_direction(m, p, pix_per_mm)?;
+    Some(half_turn(tip_angle(m, p, pix_per_mm)? - stem))
+}
+
+/// The same direction from -180 to 180 degrees.
+fn half_turn(a: f64) -> f64 {
+    a - 360.0 * (a / 360.0).round()
+}
+
 /// Gaussian smoothing with sigma in samples; the kernel is cut at the ends
 /// and normalised there.
 fn gauss(v: &[f64], sigma: f64) -> Vec<f64> {
@@ -514,6 +548,33 @@ mod tests {
         assert!(tip_angle(&short, &p, PPM).is_none());
         let k = curvature_profile(&up, &p, PPM).unwrap();
         assert!(k.iter().all(|v| v.abs() < 1e-9));
+    }
+
+    #[test]
+    fn bent_against_the_rest_of_the_stem() {
+        // 10 mm straight, leaning 10 degrees to the left, a bend at its
+        // base, and a top turned 50 degrees to the right of the stem
+        for tilt in [-10.0f64, 0.0, 80.0, 175.0] {
+            let mut m = vec![[0.0, 0.0]];
+            for (turn, mm) in [(-60.0, 1.0), (0.0, 10.0), (50.0, 2.0)] {
+                for _ in 0..100 {
+                    let a = (tilt + turn as f64).to_radians();
+                    let q: [f64; 2] = m[m.len() - 1];
+                    let d = mm * PPM / 100.0;
+                    m.push([q[0] + d * a.sin(), q[1] - d * a.cos()]);
+                }
+            }
+            let p = right_positive();
+            let stem = stem_direction(&m, &p, PPM).unwrap();
+            assert!(half_turn(stem - tilt).abs() < 0.1, "{tilt}: {stem}");
+            // However the photo is turned
+            let a = tip_bending(&m, &p, PPM).unwrap();
+            assert!((a - 50.0).abs() < 0.1, "{tilt}: {a}");
+        }
+        // Too little stem below the tip to tell
+        let short = line([100.0, 900.0], [100.0, 900.0 - 2.5 * PPM], 50);
+        assert!(tip_angle(&short, &right_positive(), PPM).is_some());
+        assert!(tip_bending(&short, &right_positive(), PPM).is_none());
     }
 
     #[test]

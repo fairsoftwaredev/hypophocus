@@ -150,6 +150,9 @@ or type the path in Terminal].
    cotyledons or the root-shoot junction were not recognised], cyan ones
    are yours. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
+   - *How to correct...* in the sidebar opens a window with every
+     correction step by step, in pictures; it can stay open beside the
+     photo.
    - **Line beside the stem?** Grab the line itself and pull it onto the
      stem. A cyan diamond [a *guide point*] marks the spot; the line now
      passes through it as a smooth curve, and is drawn while you pull just
@@ -238,13 +241,17 @@ final bending matters. Put it in a folder of its own and run it like any
 other experiment. Without other photos there is no growth and nothing over
 time; you get
 
-- `plots/tip_angle.png`: a dot per seedling [with its number], a column per
-  group, the mean and its standard error; the angle is measured from
-  upright, so the photo must stand straight;
+- `plots/bending.png`: a dot per seedling [with its number], a column per
+  group, the mean and its standard error. The bending is the angle between
+  the tip and the rest of the stem: the direction most of the stem has,
+  whatever its bent top and its base do. So neither the seedling nor the
+  photo has to stand straight;
 - `plots/curvature.png`: how strongly the stem bends at each distance from
   the apex, a line per group;
 - `raw_data/bending_per_seedling.csv` and `raw_data/bending_groups.csv`: the
-  numbers behind them.
+  numbers behind them; for each seedling also the directions of tip and stem
+  from upright. `raw_data/tip_angle.csv` has the tip angle from upright, as
+  in a series.
 
 Check the cut points at the cotyledons before using the numbers: with
 nothing to compare, they are missed more often than in a series. Each photo
@@ -496,7 +503,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `raw_data/velocity.csv`, `raw_data/regr.csv`, `plots/growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
 | `raw_data/regr_map.csv`, `plots/regr_map.png` | mean REGR over time and distance |
 | `raw_data/regr_map_<group>.csv`, `plots/regr_map_groups.png` | the same per group; the figure has a map per group on one colour scale |
-| `raw_data/bending_per_seedling.csv`, `raw_data/bending_groups.csv` | only with a single photo: tip angle of each seedling; per group: mean, sem, standard deviation, n |
+| `raw_data/bending_per_seedling.csv`, `raw_data/bending_groups.csv` | only with a single photo: bending of each seedling [tip against the rest of the stem]; per group: mean, sem, standard deviation, n |
 | `raw_data/tip_angle.csv`, `raw_data/tip_angle_relative.csv`, `plots/tip_angle.png` | tip angle per frame: mean, sem, n, each seedling |
 | `raw_data/curvature.csv`, `raw_data/curvature_sem.csv`, `plots/curvature.png` | mean curvature over distance and time |
 | `raw_data/curvature_<group>.csv`, `raw_data/curvature_<group>_sem.csv`, `plots/curvature_groups.png` | the same per group; the figure has a map per group on one colour scale |

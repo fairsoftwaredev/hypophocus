@@ -3,17 +3,22 @@
 //! per seedling and the curvature along the stem. Growth, change since the
 //! first photo and fitted curves need more photos and are left out.
 //!
-//! - `raw_data/bending_per_seedling.csv`: a row per seedling with its tip
-//!   angle and the length of its midline
+//! The bending is the angle of the tip against the rest of the stem
+//! [bending::tip_bending], so it does not matter whether the seedling or
+//! the photo stands straight.
+//!
+//! - `raw_data/bending_per_seedling.csv`: a row per seedling with its
+//!   bending, the directions of tip and stem from upright it comes from,
+//!   and the length of its midline
 //! - `raw_data/bending_groups.csv`: with groups: mean, standard error,
 //!   standard deviation and number of seedlings of each
-//! - `plots/tip_angle.png`: a dot per seedling, a column per group
+//! - `plots/bending.png`: a dot per seedling, a column per group
 //! - `plots/curvature.png`: mean curvature over the distance from the
 //!   apex, a line per group
 
 use super::output::{clean, use_name, write};
 use super::{PlateConfig, PlateResult};
-use crate::bending::{mean_sem, Bending};
+use crate::bending::{mean_sem, stem_direction, tip_bending, Bending, BendingParams};
 use crate::plot::{dot_figure, line_figure, Dots, LinePanel, Series};
 use anyhow::Result;
 use std::fmt::Write as _;
@@ -45,17 +50,27 @@ pub(super) fn write_all(cfg: &PlateConfig, r: &PlateResult, raw: &Path, plots: &
     let columns = columns(cfg, r, b);
     let grouped = !cfg.groups.0.is_empty();
     if b.tip_angle.is_some() {
-        let angle = |i: usize| b.seedlings[i].tip_angle[0];
-        let mut s = String::from("seedling,group,use,tip_angle_deg,length_mm\n");
+        // Midlines base to apex, x and y
+        let measure = |i: usize, f: fn(&[[f64; 2]], &BendingParams, f64) -> Option<f64>| {
+            let d = r.tracks[i].frames[0].as_ref()?;
+            let m: Vec<[f64; 2]> = d.path.iter().rev().map(|q| [q[1], q[0]]).collect();
+            f(&m, &b.params, cfg.detection.pix_per_mm)
+        };
+        let bending = |i: usize| measure(i, tip_bending).unwrap_or(f64::NAN);
+        let mut s = String::from(
+            "seedling,group,use,bending_deg,tip_from_upright_deg,stem_from_upright_deg,length_mm\n",
+        );
         for (i, (t, u)) in r.tracks.iter().zip(&r.uses).enumerate() {
             let Some(d) = &t.frames[0] else { continue };
             writeln!(
                 s,
-                "{},{},{},{:.4},{:.4}",
+                "{},{},{},{:.4},{:.4},{:.4},{:.4}",
                 t.number,
                 cfg.groups.of(t.number).map(clean).unwrap_or_default(),
                 use_name(u),
-                angle(i),
+                bending(i),
+                b.seedlings[i].tip_angle[0],
+                measure(i, stem_direction).unwrap_or(f64::NAN),
                 super::detect::arc_len(&d.path) / cfg.detection.pix_per_mm
             )
             .unwrap();
@@ -65,7 +80,7 @@ pub(super) fn write_all(cfg: &PlateConfig, r: &PlateResult, raw: &Path, plots: &
         let mut s = String::from("group,mean_deg,sem_deg,sd_deg,n\n");
         let mut dots = Vec::new();
         for (name, colour, members) in &columns {
-            let v: Vec<f64> = members.iter().map(|&i| angle(i)).collect();
+            let v: Vec<f64> = members.iter().map(|&i| bending(i)).collect();
             let (mean, sem, n) = mean_sem(v.iter().copied());
             writeln!(
                 s,
@@ -88,11 +103,11 @@ pub(super) fn write_all(cfg: &PlateConfig, r: &PlateResult, raw: &Path, plots: &
             write(&raw.join("bending_groups.csv"), &s)?;
         }
         dot_figure(
-            &format!("Tip angle (deg, 0 = upright, + = {side})\nmean +- standard error"),
+            &format!("Bending: tip against the rest of the stem\n(deg, + = {side}; mean +- standard error)"),
             "angle (deg)",
             cfg.plot.tip_angle_range,
             &dots,
-            &plots.join("tip_angle.png"),
+            &plots.join("bending.png"),
         )?;
     }
     if b.curvature.is_some() {

@@ -418,7 +418,7 @@ pub const SECTIONS: &[Section] = &[
                 kind: YesNo,
                 advanced: false,
                 text: "Measure how far the top of the hypocotyl leans away from straight up.",
-                more: "Taken from the straight part just below the hook, in every photo.",
+                more: "Taken from the straight part just below the hook, in every photo. An experiment of a single photo also gets the angle between the tip and the rest of the stem.",
                 needs: &[],
                 cases: &[
                     Case(Yes(true), "The angle between straight up and the stem."),
