@@ -235,10 +235,21 @@ fn photo_memory_is_kept() {
     let before = std::fs::read_to_string(&toml).unwrap();
     assert_eq!(experiments::read_photo_memory(&base), 1.0);
     click(&mut h, "Memory");
-    click(&mut h, "4 GB [about 140 photos]");
-    assert_eq!(experiments::read_photo_memory(&base), 4.0);
+    h.get_by_role_and_label(Role::SpinButton, "Memory for the photos")
+        .click();
+    h.run_steps(3);
+    // Typed: saved once complete, not at the first digit
+    for c in ["1", "6"] {
+        h.event(egui::Event::Text(c.into()));
+        h.run_steps(3);
+        assert_eq!(experiments::read_photo_memory(&base), 1.0);
+    }
+    h.get_by_label_contains("Best with 64 GB of memory");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(experiments::read_photo_memory(&base), 16.0);
     experiments::write_appearance(&base, egui::ThemePreference::Dark).unwrap();
-    assert_eq!(experiments::read_photo_memory(&base), 4.0);
+    assert_eq!(experiments::read_photo_memory(&base), 16.0);
     experiments::write_photo_memory(&base, 2.0).unwrap();
     assert_eq!(experiments::read_appearance(&base), egui::ThemePreference::Dark);
     assert_eq!(experiments::list(&base).len(), 1);

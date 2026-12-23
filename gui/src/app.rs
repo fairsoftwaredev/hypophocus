@@ -29,6 +29,8 @@ pub struct App {
     appearance: egui::ThemePreference,
     /// How much memory the photos may take [GB]
     photo_memory: f64,
+    /// ... changed in its menu, not saved yet
+    photo_memory_changed: bool,
     /// Whether a value or text was being typed in the last frame
     typing: bool,
 }
@@ -50,16 +52,6 @@ pub enum Suggestion {
     /// nothing to check
     LeftOut,
 }
-
-/// Choices for the memory of the photos [GB], with how many photos of 12
-/// megapixels fit.
-const PHOTO_MEMORY: [(f64, &str); 5] = [
-    (0.5, "0.5 GB [about 17 photos of 12 megapixels]"),
-    (1.0, "1 GB [about 35 photos], the default"),
-    (2.0, "2 GB [about 70 photos]"),
-    (4.0, "4 GB [about 140 photos]"),
-    (8.0, "8 GB [about 280 photos]"),
-];
 
 /// Messages from the analysis thread.
 enum RunMsg {
@@ -127,6 +119,38 @@ fn bytes(gb: f64) -> usize {
     (gb * (1u64 << 30) as f64) as usize
 }
 
+/// What `gb` for the photos means: how many fit, of the experiment open
+/// [size of its photos and how many, once one is loaded], and for what
+/// computer it is.
+fn memory_hints(gb: f64, experiment: Option<([usize; 2], usize)>) -> Vec<String> {
+    let room = |w, h| bytes(gb) / Memory::photo_bytes(w, h);
+    let photos = |n: usize| format!("{n} photo{}", if n == 1 { "" } else { "s" });
+    let fit = match experiment {
+        None => format!("Room for about {} of 12 megapixels.", photos(room(4000, 3000))),
+        Some(([w, h], n)) => match room(w, h) {
+            r if r >= n => format!(
+                "Room for about {} like these: enough for all {n} of this experiment.",
+                photos(r)
+            ),
+            r => format!(
+                "Room for about {} like these, but this experiment has {n}: the other {} \
+                 are read from disk each time. Slower, with the same results.",
+                photos(r),
+                n - r
+            ),
+        },
+    };
+    vec![
+        fit,
+        format!(
+            "Best with {} GB of memory or more in this computer. The default is {} GB.",
+            (4.0 * gb).ceil().max(4.0),
+            experiments::PHOTO_MEMORY
+        ),
+        "The photos are kept while the experiment is open, so a re-run is faster.".into(),
+    ]
+}
+
 impl App {
     pub fn new(base: PathBuf) -> Self {
         let experiments = experiments::list(&base);
@@ -143,6 +167,7 @@ impl App {
             analysis_height: 150.0,
             appearance,
             photo_memory,
+            photo_memory_changed: false,
             typing: false,
         }
     }
@@ -729,35 +754,50 @@ impl App {
 
     /// How much memory the photos may take.
     fn memory_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Memory", |ui| {
-            ui.set_max_width(290.0);
-            ui.label("Memory for the photos:");
-            for (gb, name) in PHOTO_MEMORY {
-                if ui.radio(self.photo_memory == gb, name).clicked() {
-                    self.photo_memory = gb;
-                    if let Some(e) = &mut self.exp {
-                        e.set_photo_memory(bytes(gb));
-                    }
-                    ui.close();
-                    // Not saved: it is asked for again next time
-                    let _ = experiments::write_photo_memory(&self.base, gb);
+        let r = ui
+            .button("Memory")
+            .on_hover_text("How much memory the photos may take");
+        let mut editing = false;
+        egui::Popup::menu(&r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(260.0);
+                ui.horizontal(|ui| {
+                    // Menus draw buttons and numbers without a background;
+                    // this one should look like the input it is
+                    let normal = ui.ctx().global_style().visuals.widgets.inactive;
+                    ui.visuals_mut().widgets.inactive = normal;
+                    let l = ui.label("Memory for the photos");
+                    let r = ui
+                        .add(
+                            egui::DragValue::new(&mut self.photo_memory)
+                                .speed(0.05)
+                                .range(0.1..=256.0)
+                                .max_decimals(1)
+                                .suffix(" GB"),
+                        )
+                        .labelled_by(l.id);
+                    self.photo_memory_changed |= r.changed();
+                    editing = r.has_focus() || r.dragged();
+                });
+                let of = self.exp.as_ref().and_then(|e| {
+                    let size = e.textures.map.values().next()?.1;
+                    Some((size, e.frames.len()))
+                });
+                for s in memory_hints(self.photo_memory, of) {
+                    ui.add(egui::Label::new(egui::RichText::new(s).small()).wrap());
                 }
+            });
+        // Once the number is complete: a "1" typed on the way to "16" would
+        // drop photos
+        if self.photo_memory_changed && !editing {
+            self.photo_memory_changed = false;
+            if let Some(e) = &mut self.exp {
+                e.set_photo_memory(bytes(self.photo_memory));
             }
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(
-                        "The app keeps an experiment's photos while it is open, so a \
-                         re-run is faster. Photos beyond this are read from disk again: \
-                         slower, same results. Choose at most a quarter of this \
-                         computer's memory.",
-                    )
-                    .small(),
-                )
-                .wrap(),
-            );
-        })
-        .response
-        .on_hover_text("How much memory the photos may take");
+            // Not saved: it is asked for again next time
+            let _ = experiments::write_photo_memory(&self.base, self.photo_memory);
+        }
     }
 
     fn sidebar_top(&mut self, ui: &mut egui::Ui) {
@@ -1361,4 +1401,21 @@ fn open_folder(dir: &Path) -> std::io::Result<()> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let cmd = "xdg-open";
     std::process::Command::new(cmd).arg(dir).spawn().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_hints_follow_the_number() {
+        let first = |gb, e| memory_hints(gb, e).remove(0);
+        assert!(first(1.0, None).starts_with("Room for about 35 photos of 12 megapixels"));
+        let plate = Some(([3727, 3062], 24));
+        assert!(first(1.0, plate).contains("about 37 photos like these: enough for all 24"));
+        assert!(first(0.5, plate).contains("about 18 photos"));
+        assert!(first(0.5, plate).contains("has 24: the other 6 are read"));
+        assert!(memory_hints(1.0, plate)[1].starts_with("Best with 4 GB"));
+        assert!(memory_hints(4.0, plate)[1].starts_with("Best with 16 GB"));
+    }
 }

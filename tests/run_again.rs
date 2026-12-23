@@ -175,7 +175,7 @@ fn the_same_results_as_a_fresh_run() {
     assert!(r == first);
 
     // Room for two photos, and for none
-    for limit in [2 * 600 * 420 * 5 / 2 + 5000, 0] {
+    for limit in [2 * Memory::photo_bytes(600, 420), 0] {
         p.memory.set_limit(limit);
         let (known, r) = p.check("less memory", &base);
         assert_eq!(known, PHOTOS);

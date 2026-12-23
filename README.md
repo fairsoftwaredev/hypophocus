@@ -115,7 +115,8 @@ or type the path in Terminal].
 
    *Memory* beside it sets how much memory the photos may take [1 GB
    unless you choose otherwise, room for about 35 photos of 12
-   megapixels; the app needs some more for itself]. While an experiment
+   megapixels; the app needs some more for itself]. Below the number it
+   says how many photos like yours fit. While an experiment
    is open, the app keeps its photos and the lines found in them, so a
    re-run after a correction takes about a third of the time. Photos
    beyond the limit are read from disk again: slower, but the results are

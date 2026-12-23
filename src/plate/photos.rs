@@ -46,6 +46,11 @@ impl Memory {
         }
     }
 
+    /// What a photo of this size takes [bytes].
+    pub fn photo_bytes(w: usize, h: usize) -> usize {
+        2 * w * h + 4 * w * h.div_ceil(8)
+    }
+
     /// Another limit; photos kept beyond it are dropped right away.
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit;
@@ -213,7 +218,7 @@ mod tests {
             })
             .collect();
         // Room for two of them
-        let mut memory = Memory::new(2 * (2 * 70 * 90 + 4 * 70 * 90_usize.div_ceil(8)));
+        let mut memory = Memory::new(2 * Memory::photo_bytes(70, 90));
         let photos = Photos::new(&files, &mut memory);
         for _ in 0..2 {
             for f in 0..3 {
