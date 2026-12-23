@@ -31,8 +31,6 @@ targets = [
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
 ]
-# Only what the building blocks bring along, nothing asked online
-no-clearly-defined = true
 # Not part of the app: only needed to build and test it
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
