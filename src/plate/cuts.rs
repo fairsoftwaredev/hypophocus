@@ -11,9 +11,9 @@
 //! and an end [top or bottom] and gives a point in the image [x, y
 //! full-size pixels]; that frame's midline is cut at its point nearest to
 //! it. Only that frame changes: the other frames keep their automatic cut.
-//! A point 1 to 5 mm off the midline first re-traces the line along the
-//! stem to it [retrace]; one further away is ignored with a warning [e.g.
-//! after a change of settings has renumbered the seedlings].
+//! A point more than 1 mm off the midline first re-traces the line along the
+//! stem to it [retrace]; one that lies on another seedling is ignored with a
+//! warning [e.g. after a change of settings has renumbered them: belongs].
 //!
 //! The same file holds the guide points: points the midline itself is
 //! pulled through in one photo [super::guide].
@@ -275,9 +275,56 @@ pub fn nearest(path: &[[f64; 2]], p: [f64; 2], from: usize) -> Option<(usize, f6
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-/// Largest distance of a correction from the detected midline that is
-/// re-traced [mm]; nearer than 1 mm the midline is only cut.
+/// Largest distance of a point carried over from another photo from the
+/// detected midline that is re-traced [mm]; nearer than 1 mm the midline is
+/// only cut. Points set by hand may be farther off [see belongs].
 pub const RETRACE_MM: f64 = 5.0;
+
+/// Whether the point `p` set by hand can be one of the seedling with the
+/// midline `line`: within `RETRACE_MM` of it, or farther off [the detected
+/// line may be a short piece of a long stem] but not on the midline of one
+/// of the `others` in the photo that stands beside it [then the seedlings
+/// have probably been renumbered since]. One above or below it may be
+/// another piece of the same stem.
+pub fn belongs<'a>(
+    p: [f64; 2],
+    line: &[[f64; 2]],
+    others: impl IntoIterator<Item = &'a [[f64; 2]]>,
+    ppm: f64,
+) -> bool {
+    let off = |l: &[[f64; 2]]| nearest(l, p, 0).map_or(f64::INFINITY, |n| n.1);
+    let rows = |l: &[[f64; 2]]| {
+        l.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (q[0].min(a), q[0].max(b)))
+    };
+    let beside = |o: &[[f64; 2]]| {
+        let ((a, b), (c, d)) = (rows(line), rows(o));
+        b.min(d) - a.max(c) > 0.5 * (b - a).min(d - c)
+    };
+    !line.is_empty()
+        && (off(line) <= RETRACE_MM * ppm || others.into_iter().all(|o| off(o) > ppm || !beside(o)))
+}
+
+/// Re-trace the midline of `d` to the cut point `p` set by hand, by way of
+/// the guide points `guides` [from the base up] beyond the end of the line:
+/// there they show where the stem goes. Returns false when no way was found.
+pub fn retrace_by(g: &Gray, d: &mut Detection, p: [f64; 2], end: End, guides: &[[f64; 2]], ppm: f64) -> bool {
+    let last = match end {
+        End::Top => 0,
+        End::Bottom => d.path.len() - 1,
+    };
+    let beyond = |q: &[f64; 2]| nearest(&d.path, *q, 0).is_some_and(|(i, off)| i == last && off > ppm);
+    let mut on_the_way: Vec<[f64; 2]> = match end {
+        End::Top => guides.iter().skip_while(|q| !beyond(q)).copied().collect(),
+        End::Bottom => guides.iter().rev().skip_while(|q| !beyond(q)).copied().collect(),
+    };
+    on_the_way.push(p);
+    let mut new = d.clone();
+    if !on_the_way.iter().all(|&q| retrace(g, &mut new, q, end)) {
+        return false;
+    }
+    *d = new;
+    true
+}
 
 /// Re-trace the midline of `d` to the point `p` [row, col], set by hand
 /// off the detected line: the cheapest way from `p` to the line through
@@ -737,6 +784,22 @@ pub fn carry(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn far_points_belong_unless_on_a_neighbour() {
+        let up = |x: f64, from: usize, to: usize| -> Vec<[f64; 2]> {
+            (from..to).rev().map(|y| [y as f64, x]).collect()
+        };
+        // A short line, the upper piece of its stem, and a neighbour 10 mm
+        // to the right [30 pixels per mm]
+        let line = up(100.0, 400, 500);
+        let (piece, neighbour) = (up(100.0, 100, 380), up(400.0, 100, 500));
+        let on = |p| belongs(p, &line, [piece.as_slice(), neighbour.as_slice()], 30.0);
+        assert!(on([450.0, 240.0]));
+        assert!(on([150.0, 100.0]), "on the other piece of the stem");
+        assert!(on([50.0, 300.0]));
+        assert!(!on([420.0, 395.0]) && !on([150.0, 400.0]));
+    }
+
+    #[test]
     fn carry_until_the_automatic_cut_agrees() {
         // One seedling, 8 frames: a straight line, columns 50, drifting
         // 1 px right per frame. A correction in frame 3 at row 20.
@@ -986,6 +1049,14 @@ mod tests {
             guided: false,
             suggestion: None,
         };
+        // By way of guide points: only those beyond the end of the line are
+        // on the way
+        let mut by = d.clone();
+        let guides = [[100.0, 135.0], [50.0, 100.0], [56.0, 70.0]];
+        assert!(retrace_by(&g, &mut by, [50.0, 45.0], End::Top, &guides, 4.0));
+        let off = |q| nearest(&by.path, q, 0).unwrap().1;
+        assert!(off(guides[0]) > 12.0 && off(guides[1]) < 2.0 && off(guides[2]) < 2.0);
+        assert_eq!(by.path.last(), d.path.last());
         assert!(retrace(&g, &mut d, [50.0, 45.0], End::Top));
         // starts at the point, runs along the row, then down the column
         assert!((d.path[0][0] - 50.0).abs() < 2.0 && (d.path[0][1] - 45.0).abs() < 2.0);

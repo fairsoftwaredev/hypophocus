@@ -59,14 +59,16 @@ fn pull_move_and_remove() {
             .unwrap();
     }
     let toml = experiments::create(&root.join("app"), "Guides", &photos).unwrap();
-    // One seedling: a straight line up from [300, 500] to [300, 100]
+    // Seedling 1: a straight line up from [300, 500] to [300, 100]; seedling
+    // 2 beside it, only its lowest part found
     let line: Vec<String> = (0..=200).map(|i| format!("[300,{}]", 500 - 2 * i)).collect();
     let line = line.join(",");
     let frame = |k| format!(r#"{{"image":"p{k}","top":null,"bottom":null,"uncut":[{line}]}}"#);
     let cuts = format!(
-        r#"{{"seedlings":[{{"seedling":1,"frames":[{},{}]}}]}}"#,
+        r#"{{"seedlings":[{{"seedling":1,"frames":[{},{}]}},{{"seedling":2,"frames":[{},null]}}]}}"#,
         frame(0),
-        frame(1)
+        frame(1),
+        r#"{"image":"p0","top":null,"bottom":null,"uncut":[[500,500],[500,480],[500,460],[500,440]]}"#
     );
     let conf = photos.join("configuration");
     std::fs::write(conf.join("cuts.json"), cuts).unwrap();
@@ -113,11 +115,17 @@ fn pull_move_and_remove() {
     assert!(is(g[0], 450.0, 310.0) && is(g[1], 300.0, 330.0) && is(g[2], 150.0, 290.0));
     assert!(saved("p1").is_empty(), "only in this photo");
 
-    // Moved; too far from the line: stays where it was
+    // Moved; onto another seedling: stays where it was
     drag(&mut h, (330.0, 300.0), (320.0, 310.0));
     assert!(is(saved("p0")[1], 310.0, 320.0), "{:?}", saved("p0"));
-    drag(&mut h, (320.0, 310.0), (520.0, 310.0));
+    drag(&mut h, (320.0, 310.0), (505.0, 460.0));
     assert!(is(saved("p0")[1], 310.0, 320.0), "{:?}", saved("p0"));
+    // The short line's end pulled up far beyond it [11 mm], and the cut
+    // point further on: the line leads there
+    drag(&mut h, (500.0, 455.0), (500.0, 120.0));
+    let c = Corrections::load(&conf.join(CORRECTIONS)).unwrap().unwrap();
+    let g = c.guide_points("p0", 2);
+    assert!(g.len() == 1 && is(g[0], 120.0, 500.0), "{g:?}");
 
     // Removed: right-click, or Delete with the pointer on it
     click(&mut h, (320.0, 310.0), PointerButton::Secondary);

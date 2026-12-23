@@ -3,9 +3,8 @@
 
 use crate::app::{Experiment, Suggestion};
 use crate::data::{Cut, FrameCuts};
-use hypophocus::plate::cuts::Decision;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use hypophocus::plate::cuts::End;
+use hypophocus::plate::cuts::{self, Decision, End};
 use hypophocus::plate::guide;
 
 /// Which part of the photo is shown.
@@ -74,9 +73,40 @@ fn nearest(pts: &[[f32; 2]], p: [f32; 2]) -> (usize, f32) {
         .unwrap_or((0, f32::INFINITY))
 }
 
+fn wide(p: [f32; 2]) -> [f64; 2] {
+    [p[0] as f64, p[1] as f64]
+}
+
+/// The line guide points of `fc` pull on.
+fn unguided(fc: &FrameCuts) -> &Vec<[f32; 2]> {
+    fc.unguided.as_ref().unwrap_or(&fc.uncut)
+}
+
+/// Whether the analysis would take the point `p`, set by hand, for one of
+/// seedling `number` [false: it is on another seedling's line].
+fn belongs(e: &Experiment, number: usize, fc: &FrameCuts, p: [f32; 2]) -> bool {
+    // [row, col], as the analysis has them
+    let turned = |p: [f32; 2]| [p[1] as f64, p[0] as f64];
+    let many = |v: &[[f32; 2]]| v.iter().map(|&p| turned(p)).collect::<Vec<_>>();
+    let all = e.cuts.iter().flat_map(|c| c.seedlings.iter().enumerate());
+    let others: Vec<_> = all
+        .filter(|(_, s)| s.number != number)
+        .filter(|(si, _)| {
+            matches!(
+                e.suggestion(*si, e.frame),
+                None | Some(Suggestion::Accepted | Suggestion::Fixed)
+            )
+        })
+        .filter_map(|(_, s)| s.frames.get(e.frame)?.as_ref())
+        .map(|o| many(unguided(o)))
+        .collect();
+    let others = others.iter().map(Vec::as_slice);
+    cuts::belongs(turned(p), &many(unguided(fc)), others, e.settings.pix_per_mm)
+}
+
 /// The line of seedling `number` as it is now: pulled through its guide
 /// points as the next analysis will do it, while one is dragged, too. Also
-/// whether every point could be used [none is too far from the line].
+/// whether every point could be used [none is on another seedling's line].
 fn current(e: &Experiment, number: usize, fc: &FrameCuts) -> (Vec<[f32; 2]>, Vec<[f32; 2]>, bool) {
     let drag = e.drag.filter(|d| d.number == number);
     let mut guides = e.guides(number);
@@ -87,7 +117,7 @@ fn current(e: &Experiment, number: usize, fc: &FrameCuts) -> (Vec<[f32; 2]>, Vec
             _ => {}
         }
     }
-    let old = fc.unguided.as_ref().unwrap_or(&fc.uncut);
+    let old = unguided(fc);
     if guides.is_empty() {
         return (old.clone(), guides, true);
     }
@@ -99,10 +129,15 @@ fn current(e: &Experiment, number: usize, fc: &FrameCuts) -> (Vec<[f32; 2]>, Vec
             .or_else(|| e.correction_at(number, end))
             .or_else(carried)
     };
-    let wide = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
     let many = |v: &[[f32; 2]]| v.iter().map(|&p| wide(p)).collect::<Vec<_>>();
-    let ends = [end(End::Bottom, &fc.bottom), end(End::Top, &fc.top)].map(|p| p.map(wide));
-    match guide::pull(&many(old), &many(&guides), ends, e.settings.pix_per_mm) {
+    let ends = [end(End::Bottom, &fc.bottom), end(End::Top, &fc.top)]
+        .map(|p| p.filter(|&p| belongs(e, number, fc, p)).map(wide));
+    let pulled = guides
+        .iter()
+        .all(|&p| belongs(e, number, fc, p))
+        .then(|| guide::pull(&many(old), &many(&guides), ends, e.settings.pix_per_mm))
+        .flatten();
+    match pulled {
         Some(p) => {
             let line = p.line.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
             (line, guides, true)
@@ -405,7 +440,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             match d.grip {
                 Grip::Cut(end) => e.correct(d.number, end, d.at),
                 Grip::Guide(_) => {
-                    // Too far from the line: back to how it was
+                    // On another seedling: back to how it was
                     let now = e.cuts.as_ref().and_then(|c| {
                         let fc = c.seedlings.get(d.seedling)?.frames.get(e.frame)?;
                         let (_, guides, used) = current(e, d.number, fc.as_ref()?);
@@ -568,6 +603,17 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 ));
             }
         }
+        // A cut point off the line: the next analysis follows the stem to
+        // it, dashed until then
+        for (end, k) in [(End::Bottom, b), (End::Top, t)] {
+            let (at, set) = (pos(end), e.correction_at(s.number, end).is_some());
+            let dragged = e.drag.is_some_and(|d| d.seedling == si && d.grip == Grip::Cut(end));
+            let off = nearest(&line, at).1 as f64 > e.settings.pix_per_mm;
+            if (set || dragged) && off && belongs(e, s.number, fc, at) {
+                let to = to_screen(&v, rect, Pos2::new(at[0], at[1]));
+                painter.extend(egui::Shape::dashed_line(&[pts[k], to], Stroke::new(1.5, CYAN), 6.0, 5.0));
+            }
+        }
         // Number above the top
         let top = pts[pts.len() - 1];
         number_label(
@@ -648,6 +694,19 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
     if let Some((i, k)) = pull_here.filter(|_| e.drag.is_none()) {
         let at = lines[i].pts[k];
         diamond(&painter, to_screen(&v, rect, Pos2::new(at[0], at[1])), 7.0, false);
+    }
+    // A dragged point the analysis would not use: why
+    if let Some(d) = e.drag {
+        let fc = cuts.seedlings.get(d.seedling).and_then(|s| s.frames.get(e.frame)?.as_ref());
+        if fc.is_some_and(|fc| !belongs(e, d.number, fc, d.at)) {
+            let text = format!("This is another seedling's line, not that of seedling {}", d.number);
+            let font = egui::FontId::proportional(15.0);
+            let galley = painter.layout_no_wrap(text, font, YELLOW);
+            let at = rect.center_top() + Vec2::new(-galley.size().x / 2.0, 14.0);
+            let frame = Rect::from_min_size(at, galley.size()).expand2(Vec2::new(8.0, 5.0));
+            painter.rect_filled(frame, 4.0, Color32::from_black_alpha(200));
+            painter.galley(at, galley, YELLOW);
+        }
     }
     // While dragging a cut point: the photo around it magnified, beside
     // the pointer, with a crosshair on the point

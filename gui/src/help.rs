@@ -72,11 +72,11 @@ fn content(ui: &mut egui::Ui) {
     steps(ui, &[
         (fig::cut_wrong, "1. Find the dot", "Here the line runs on into the cotyledons."),
         (fig::cut_dragged, "2. Drag it", "Hold the left mouse button and move. A magnifier shows the exact spot."),
-        (fig::cut_right, "3. Let go", "The dot is cyan now: corrected by you."),
+        (fig::cut_right, "3. Let go", "The dot is cyan now: corrected by you. A dashed line to it? The next run follows the stem there."),
     ]);
 
     heading(ui, "The line runs beside the stem");
-    ui.label("Pull the line itself onto the stem. This adds a guide point, and it counts for this photo only.");
+    ui.label("Pull the line itself onto the stem, also up from its end when it is too short. This adds a guide point, and it counts for this photo only.");
     steps(ui, &[
         (fig::guide_grab, "1. Point at the red line", "A small hollow diamond shows where you can grab it."),
         (fig::guide_pull, "2. Pull it onto the stem", "Hold the left mouse button and move. The line follows as a smooth curve."),

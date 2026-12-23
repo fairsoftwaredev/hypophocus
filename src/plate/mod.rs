@@ -1036,7 +1036,7 @@ pub fn run_again(
             carried.len()
         ));
     }
-    // Corrections off the detected line [1 to 5 mm]: re-trace the line to
+    // Corrections off the detected line [1 mm or more]: re-trace the line to
     // them first, so the cut lands on them. Carried points take the line
     // re-traced for them while carrying
     let mut retraced = Vec::new();
@@ -1055,7 +1055,21 @@ pub fn run_again(
         }
     }
     drop(retraced_for_carry);
+    // The midlines of the other seedlings in a photo that count
+    let others = |tracks: &[track::Track], number: usize, f: usize| -> Vec<Vec<[f64; 2]>> {
+        tracks
+            .iter()
+            .filter(|t| t.number != number)
+            .filter_map(|t| t.frames[f].as_ref())
+            .filter(|d| d.suggestion.is_none_or(|s| s.counts()))
+            .map(|d| d.path.clone())
+            .collect()
+    };
+    let on = |v: &[Vec<[f64; 2]>], d: &detect::Detection, q: [f64; 2]| {
+        cuts::belongs(q, &d.path, v.iter().map(Vec::as_slice), p.pix_per_mm)
+    };
     for &(number, f, end, pt) in &own {
+        let rest = others(&tracks, number, f);
         let Some(Some(d)) = tracks
             .get_mut(number.wrapping_sub(1))
             .map(|t| t.frames[f].as_mut())
@@ -1063,11 +1077,13 @@ pub fn run_again(
             continue;
         };
         let off = cuts::nearest(&d.path, pt, 0).map_or(0.0, |q| q.1);
-        if off <= p.pix_per_mm || off > cuts::RETRACE_MM * p.pix_per_mm {
+        if off <= p.pix_per_mm || !on(&rest, d, pt) {
             continue;
         }
         let g = destriped(f)?;
-        if cuts::retrace(&g, d, pt, end) {
+        let mut guides = corr.guide_points(&names[f], number);
+        guides.retain(|&q| on(&rest, d, q));
+        if cuts::retrace_by(&g, d, pt, end, &guides, p.pix_per_mm) {
             retraced.push((number, f, end));
         }
     }
@@ -1086,6 +1102,8 @@ pub fn run_again(
     // lines as they were, by track and frame
     let mut unguided = std::collections::HashMap::new();
     if !corr.guides.is_empty() {
+        // [the others' lines as they were, too]
+        let before = tracks.clone();
         for (i, t) in tracks.iter_mut().enumerate() {
             for (f, slot) in t.frames.iter_mut().enumerate() {
                 let points = corr.guide_points(&names[f], t.number);
@@ -1096,13 +1114,16 @@ pub fn run_again(
                     None => "it was not found in this photo",
                     Some(d) => {
                         let old = d.path.clone();
-                        let end = |end| manual(t.number, f, end);
+                        let rest = others(&before, t.number, f);
+                        let end = |end| manual(t.number, f, end).filter(|&q| on(&rest, d, q));
                         let (bottom, top) = (end(cuts::End::Bottom), end(cuts::End::Top));
-                        if guide::apply(d, &points, bottom, top, p.pix_per_mm) {
+                        if points.iter().all(|&q| on(&rest, d, q))
+                            && guide::apply(d, &points, bottom, top, p.pix_per_mm)
+                        {
                             unguided.insert((i, f), old);
                             continue;
                         }
-                        "more than 5 mm from the midline"
+                        "one lies on another seedling, far from the midline"
                     }
                 };
                 log(format!(

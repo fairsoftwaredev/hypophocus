@@ -32,7 +32,7 @@ pub type Skipped = (usize, usize, End, &'static str);
 fn corrected(d: &Detection, p: [f64; 2], ppm: f64) -> Result<usize, &'static str> {
     match nearest(&d.path, p, 0) {
         Some((i, dist)) if dist <= ppm => Ok(i),
-        _ => Err("too far from the midline [more than 5 mm, or it could not be re-traced]"),
+        _ => Err("too far from the midline [it lies on another seedling, or the line could not be re-traced to it]"),
     }
 }
 

@@ -11,7 +11,7 @@
 //! Only the line and the points count, not the photo: the app shows the
 //! same line while a point is dragged that the analysis uses afterwards.
 
-use super::cuts::{nearest, resample, RETRACE_MM};
+use super::cuts::{nearest, resample};
 use super::detect::{arc_len, Detection};
 
 type P = [f64; 2];
@@ -23,6 +23,14 @@ type P = [f64; 2];
 /// through one point] and on made-up faint hooks: below 1 good parts of
 /// the line were given up, above 2 the wobble beside the point stayed.
 const PER_MM: f64 = 1.0;
+
+/// How far the line may move beside the outermost points [mm]: `MOVE[0]`
+/// times as far as the point was pulled, and `MOVE[1]` more [the wobble of
+/// a line]. Without it a point on a good line could take the bend out of a
+/// tight hook next to it.
+const MOVE: [f64; 2] = [1.5, 0.15];
+/// Price of each mm beyond that.
+const PER_MM_TOO_FAR: f64 = 100.0;
 
 /// A line pulled through guide points.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,18 +47,17 @@ fn dist(a: P, b: P) -> f64 {
 
 /// Pull `line` through `points` [in their order along the line]. `ends`:
 /// where the line is cut at its start and its end by hand, if it is; the
-/// new line leads there too. None when there is no point, or one is too far
-/// off [more than `RETRACE_MM`].
+/// new line leads there too. A point beyond an end of the line makes it
+/// longer. None when there is no point [or no line].
 pub fn pull(line: &[P], points: &[P], ends: [Option<P>; 2], ppm: f64) -> Option<Pulled> {
-    let near = |p: P| nearest(line, p, 0).is_some_and(|(_, d)| d <= RETRACE_MM * ppm);
-    if line.len() < 2 || points.is_empty() || !points.iter().all(|&p| near(p)) {
+    if line.len() < 2 || points.is_empty() {
         return None;
     }
     // A cut point beside the new line: the line is led through it as well
     let mut led = [None; 2];
     let mut out = solve(line, points, led, ppm);
     for (l, p) in led.iter_mut().zip(ends) {
-        *l = p.filter(|&p| near(p) && nearest(&out.line, p, 0).is_some_and(|(_, d)| d > ppm));
+        *l = p.filter(|&p| nearest(&out.line, p, 0).is_some_and(|(_, d)| d > ppm));
     }
     if led != [None; 2] {
         out = solve(line, points, led, ppm);
@@ -60,7 +67,7 @@ pub fn pull(line: &[P], points: &[P], ends: [Option<P>; 2], ppm: f64) -> Option<
 
 /// Pull the midline of `d` through `points` [from the base up, row, col].
 /// `bottom`, `top`: its cut points set by hand or carried over, if any.
-/// Returns false [`d` unchanged] when a point is too far off.
+/// Returns false [`d` unchanged] when there is none.
 pub fn apply(
     d: &mut Detection,
     points: &[P],
@@ -124,7 +131,19 @@ fn solve(line: &[P], points: &[P], led: [Option<P>; 2], ppm: f64) -> Pulled {
         bent[i] = bent[i - 1] + k * k * (at[i] - at[i - 1]);
     }
     let first = nearest(line, points[0], 0).unwrap().0;
-    let last = nearest(line, points[points.len() - 1], 0).unwrap().0.max(first);
+    let at_line = points.iter().map(|&p| nearest(line, p, 0).unwrap().0);
+    let last = at_line.fold(first, usize::max);
+    // Points beyond an end of the line make it longer: it does not lead back
+    // to that end
+    let beyond = [led[0].is_none() && first == 0, led[1].is_none() && last == n - 1];
+    // How far the old line's points `from..to` are off the new curve beyond
+    // what is allowed after pulling it to `p` [mm]
+    let too_far = |c: &[P], from: usize, to: usize, p: P| {
+        let pulled = nearest(line, p, 0).unwrap().1 / ppm;
+        let step = ((0.2 * ppm / STEP) as usize).max(1);
+        let off = (from..to).step_by(step).map(|i| nearest(c, line[i], 0).unwrap().1);
+        (off.fold(0.0, f64::max) / ppm - MOVE[0] * pulled - MOVE[1]).max(0.0)
+    };
     // The curve that leaves the line at `a` and is back on it at `b`, and
     // its price
     let curve = |a: usize, b: usize| {
@@ -132,12 +151,17 @@ fn solve(line: &[P], points: &[P], led: [Option<P>; 2], ppm: f64) -> Pulled {
             let l = dist(p, q).max(1e-9);
             [(q[0] - p[0]) / l, (q[1] - p[1]) / l]
         };
-        let mut nodes = vec![led[0].unwrap_or(line[a])];
+        let mut nodes = Vec::with_capacity(points.len() + 2);
+        if !beyond[0] {
+            nodes.push(led[0].unwrap_or(line[a]));
+        }
         nodes.extend_from_slice(points);
-        nodes.push(led[1].unwrap_or(line[b]));
+        if !beyond[1] {
+            nodes.push(led[1].unwrap_or(line[b]));
+        }
         let (i, j) = (back(&at, a), ahead(&at, b));
-        let start = (led[0].is_none() && at[a] - at[i] >= 0.5 * REACH).then(|| dir(line[i], line[a]));
-        let end = (led[1].is_none() && at[j] - at[b] >= 0.5 * REACH).then(|| dir(line[b], line[j]));
+        let start = (led[0].is_none() && !beyond[0] && at[a] - at[i] >= 0.5 * REACH).then(|| dir(line[i], line[a]));
+        let end = (led[1].is_none() && !beyond[1] && at[j] - at[b] >= 0.5 * REACH).then(|| dir(line[b], line[j]));
         let c = spline(&nodes, start, end);
         let (mut bend, mut len) = (0.0, 0.0);
         for w in c.windows(3) {
@@ -150,7 +174,13 @@ fn solve(line: &[P], points: &[P], led: [Option<P>; 2], ppm: f64) -> Pulled {
             len += dist(w[0], w[1]) / ppm;
         }
         let kept = |led: Option<P>, bent: f64| if led.is_some() { 0.0 } else { bent };
-        let price = bend + PER_MM * len + kept(led[0], bent[a]) + kept(led[1], bent[n - 1] - bent[b]);
+        let mut price = bend + PER_MM * len + kept(led[0], bent[a]) + kept(led[1], bent[n - 1] - bent[b]);
+        if led[0].is_none() && !beyond[0] {
+            price += PER_MM_TOO_FAR * too_far(&c, a, first, points[0]);
+        }
+        if led[1].is_none() && !beyond[1] {
+            price += PER_MM_TOO_FAR * too_far(&c, last, b, points[points.len() - 1]);
+        }
         (price, c)
     };
     // Coarse to fine: every 1 mm along the line, then around the best
@@ -193,14 +223,14 @@ fn solve(line: &[P], points: &[P], led: [Option<P>; 2], ppm: f64) -> Pulled {
     let (_, a, b) = best;
     let (_, c) = curve(a, b);
     // Beyond a cut point near the old line, the old line goes on
-    let beyond = |p: P| nearest(line, p, 0).filter(|(_, d)| *d <= ppm).map(|(i, _)| i);
+    let onward = |p: P| nearest(line, p, 0).filter(|(_, d)| *d <= ppm).map(|(i, _)| i);
     let head = match led[0] {
         None => a,
-        Some(p) => beyond(p).unwrap_or(0),
+        Some(p) => onward(p).unwrap_or(0),
     };
     let tail = match led[1] {
         None => n - 1 - b,
-        Some(p) => beyond(p).map_or(0, |i| n - 1 - i),
+        Some(p) => onward(p).map_or(0, |i| n - 1 - i),
     };
     let mut out = line[..head].to_vec();
     out.extend(resample(&c, STEP));
@@ -355,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn leads_to_the_cut_points_and_not_too_far() {
+    fn leads_to_the_cut_points() {
         let line: Vec<P> = (0..200).map(|i| [500.0 - 2.0 * i as f64, 300.0]).collect();
         // The top was cut by hand 2 mm beside the line
         let (p, top) = ([250.0, 280.0], [150.0, 240.0]);
@@ -364,7 +394,50 @@ mod tests {
             assert!(nearest(&new.line, q, 0).unwrap().1 < 1.0);
         }
         assert_eq!(new.line[0], line[0]);
-        assert!(pull(&line, &[[250.0, 300.0 + 5.1 * PPM]], [None, None], PPM).is_none());
         assert!(pull(&line, &[], [None, None], PPM).is_none());
+    }
+
+    #[test]
+    fn points_beyond_the_end_make_a_short_line_longer() {
+        // Only the lowest 3 mm of a stem found; points up to its tip
+        let stem = hook();
+        let line = &stem[..45];
+        let (far, tip) = (stem[119], stem[stem.len() - 1]);
+        assert!(dist(far, line[44]) > 4.5 * PPM);
+        let new = pull(line, &[far], [None, None], PPM).unwrap();
+        // Ends there: does not lead back to where the old line ended
+        assert!(dist(*new.line.last().unwrap(), far) < 1.0);
+        assert!(apart(&new.line, &stem[..120]) < 0.05);
+        // On to the points after it, and to a cut point set by hand
+        let more = [far, stem[143], stem[166]];
+        for (points, ends) in [
+            ([&more[..], &[tip]].concat(), [None, None]),
+            (more.to_vec(), [None, Some(tip)]),
+        ] {
+            let new = pull(line, &points, ends, PPM).unwrap();
+            assert!(apart(&new.line, &stem) < 0.15, "{}", apart(&new.line, &stem));
+            assert!(dist(*new.line.last().unwrap(), tip) < 1.0);
+        }
+        // The same at the base
+        let line = &stem[60..];
+        let new = pull(line, &[stem[0]], [None, None], PPM).unwrap();
+        assert!(apart(&new.line, &stem) < 0.05);
+    }
+
+    #[test]
+    fn a_point_does_not_take_the_bend_out_of_a_hook() {
+        // A tight hook [0.6 mm], and a point on the stem below it
+        let r = 0.6 * PPM;
+        let mut stem: Vec<P> = (0..150).map(|i| [500.0 - 2.0 * i as f64, 300.0]).collect();
+        stem.extend((1..=28).map(|i| {
+            let t = i as f64 / 28.0 * std::f64::consts::PI;
+            [202.0 - r * t.sin(), 300.0 - r + r * t.cos()]
+        }));
+        for off in [0.0, 4.0] {
+            let p = [215.0, 300.0 + off];
+            let new = pull(&stem, &[[320.0, 300.0], p], [None, None], PPM).unwrap();
+            assert!(apart(&new.line, &stem) < 0.36, "{off}: {}", apart(&new.line, &stem));
+            assert_eq!(new.line.last(), stem.last());
+        }
     }
 }

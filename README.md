@@ -352,7 +352,7 @@ the app, or by hand]:
   - `cuts.json` marks these points `carried`, with the [nearer] photo they
     come `from`. Where one is wrong, correct it in that photo: that
     correction is then used instead.
-- A point 1 to 5 mm off the detected midline [e.g. where the line stopped
+- A point more than 1 mm off the detected midline [e.g. where the line stopped
   at a bend but the stem goes on to the cotyledons] re-traces the line:
   HypoPhocus follows the stem from the point to the line, through bright and
   dark line-like pixels, and uses that instead of the line beyond where
@@ -360,17 +360,23 @@ the app, or by hand]:
   the re-traced line. `cuts.json` marks such points `retraced`. Check the
   result in `previews/`: across faint or crossing parts it can take a
   wrong way.
-- A point more than 5 mm from that seedling's midline is ignored with a
-  warning [e.g. when changed settings have renumbered the seedlings].
+  With guide points beyond the end of the line it follows the stem by way
+  of them. The app shows a dashed cyan line to such a point until the next
+  run.
+- A point more than 5 mm from that seedling's midline and on the midline of
+  another seedling is ignored with a warning [then changed settings have
+  probably renumbered the seedlings].
 - `guides` holds the guide points: points of the photo the midline is
   pulled through, e.g.
   `{ "image": "DSC_0073", "seedling": 3, "x": 448.5, "y": 175.5 }`; several
   of the same photo and seedling are listed from the base up. Around them
   the line becomes one smooth curve, joined to the rest of the midline
-  where the whole line bends least. The photo itself is not looked at
-  again, so the line goes just where you see it. A guide point changes
+  where the whole line bends least; beside the points it moves about as far
+  as they were pulled at most. A point beyond the end of a line that is too
+  short makes it longer. The photo itself is not looked at again [only on
+  the way to a cut point off the line]. A guide point changes
   only its own photo [it is not carried over], and is ignored with a
-  warning when it is more than 5 mm from the midline. `cuts.json` keeps the
+  warning when it is on another seedling [as above]. `cuts.json` keeps the
   line as it was before as `unguided`.
 - `suggestions` holds what you decided about suggested lines, e.g.
   `{ "image": "DSC_0071", "seedling": 29, "decision": "accept" }` [or
