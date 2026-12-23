@@ -1196,6 +1196,10 @@ fn analysis_panel(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Experiment) {
         egui::CollapsingHeader::new("Log")
             .default_open(false)
             .show(ui, |ui| {
+                // Also: mark some of it and press Ctrl/Cmd + C
+                if ui.small_button("Copy log").clicked() {
+                    ui.ctx().copy_text(e.log.join("\n"));
+                }
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
                     .stick_to_bottom(true)

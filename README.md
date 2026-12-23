@@ -162,6 +162,8 @@ or type the path in Terminal].
      your system settings], Shift + scroll or a side scroll wheel [e.g.
      Logitech MX Master] to move sideways;
    - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
+   - the *Log* at the bottom of the sidebar says what the analysis did;
+     *Copy log* copies all of it, or mark a part and press Ctrl/Cmd + C;
    - hold Space and drag to move the photo [a drag without Space only
      moves a dot or a line];
    - while a dot is dragged, a magnifier beside the pointer shows the
