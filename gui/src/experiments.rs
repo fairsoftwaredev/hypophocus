@@ -2,10 +2,11 @@
 //! its settings [`settings.toml`, with the experiment's name], the cut
 //! corrections and what the app reads back [`cuts.json`, `midlines.json`];
 //! `results/` the results. So a photo folder can be copied or shared as a
-//! whole. The app only remembers which experiments were opened, in
-//! `experiments.toml` in its own folder [Documents/HypoPhocus unless
-//! HYPOPHOCUS_EXPERIMENTS names another; on Windows the Documents folder
-//! the system names, e.g. one moved to OneDrive].
+//! whole. The app only remembers which experiments were opened, its
+//! appearance and the memory for the photos, in `experiments.toml` in its
+//! own folder [Documents/HypoPhocus unless HYPOPHOCUS_EXPERIMENTS names
+//! another; on Windows the Documents folder the system names, e.g. one
+//! moved to OneDrive].
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,8 @@ pub const SETTINGS: &str = "settings.toml";
 pub const CONFIGURATION: &str = "configuration";
 /// The list of experiments opened, in the app's folder
 const LIST: &str = "experiments.toml";
+/// Memory for the photos, unless something else is chosen [GB]
+pub const PHOTO_MEMORY: f64 = 1.0;
 
 /// The app's own folder.
 pub fn base_dir() -> PathBuf {
@@ -90,13 +93,16 @@ pub fn name_of(toml: &Path) -> String {
     })
 }
 
+/// The app's own file, if there is one that can be read.
+fn read_app_file(base: &Path) -> Option<DocumentMut> {
+    std::fs::read_to_string(base.join(LIST)).ok()?.parse().ok()
+}
+
 /// Light, dark or like the system, as chosen in the app [saved with the
 /// list of experiments].
 pub fn read_appearance(base: &Path) -> egui::ThemePreference {
-    let saved = std::fs::read_to_string(base.join(LIST))
-        .ok()
-        .and_then(|s| s.parse::<DocumentMut>().ok())
-        .and_then(|d| d.get("appearance")?.as_str().map(str::to_string));
+    let saved =
+        read_app_file(base).and_then(|d| d.get("appearance")?.as_str().map(str::to_string));
     crate::look::CHOICES
         .into_iter()
         .find(|c| saved.as_deref() == Some(c.2))
@@ -104,13 +110,28 @@ pub fn read_appearance(base: &Path) -> egui::ThemePreference {
 }
 
 pub fn write_appearance(base: &Path, a: egui::ThemePreference) -> Result<()> {
-    write_app_file(base, &read_list(base), a)
+    write_app_file(base, &read_list(base), a, read_photo_memory(base))
+}
+
+/// How much memory the photos may take between and during runs [GB], as
+/// chosen in the app. Of this computer, not of an experiment: a photo
+/// folder may be opened on another one.
+pub fn read_photo_memory(base: &Path) -> f64 {
+    read_app_file(base)
+        .and_then(|d| {
+            let v = d.get("photo_memory_gb")?;
+            v.as_float().or(v.as_integer().map(|i| i as f64))
+        })
+        .filter(|gb| (0.0..=1024.0).contains(gb))
+        .unwrap_or(PHOTO_MEMORY)
+}
+
+pub fn write_photo_memory(base: &Path, gb: f64) -> Result<()> {
+    write_app_file(base, &read_list(base), read_appearance(base), gb)
 }
 
 fn read_list(base: &Path) -> Vec<PathBuf> {
-    std::fs::read_to_string(base.join(LIST))
-        .ok()
-        .and_then(|s| s.parse::<DocumentMut>().ok())
+    read_app_file(base)
         .and_then(|d| {
             d.get("experiments").and_then(Item::as_array).map(|a| {
                 a.iter()
@@ -123,10 +144,15 @@ fn read_list(base: &Path) -> Vec<PathBuf> {
 }
 
 fn write_list(base: &Path, v: &[PathBuf]) -> Result<()> {
-    write_app_file(base, v, read_appearance(base))
+    write_app_file(base, v, read_appearance(base), read_photo_memory(base))
 }
 
-fn write_app_file(base: &Path, v: &[PathBuf], appearance: egui::ThemePreference) -> Result<()> {
+fn write_app_file(
+    base: &Path,
+    v: &[PathBuf],
+    appearance: egui::ThemePreference,
+    photo_memory: f64,
+) -> Result<()> {
     std::fs::create_dir_all(base)
         .with_context(|| format!("could not make the folder {}", base.display()))?;
     let mut doc = DocumentMut::new();
@@ -134,12 +160,14 @@ fn write_app_file(base: &Path, v: &[PathBuf], appearance: egui::ThemePreference)
     doc["experiments"] = toml_edit::value(a);
     doc.decor_mut().set_prefix(
         "# Settings files of the experiments opened in the app [each in\n\
-         # <photo folder>/configuration/settings.toml], and the app's\n\
-         # appearance [system, light or dark]\n",
+         # <photo folder>/configuration/settings.toml], the app's appearance\n\
+         # [system, light or dark], and how much memory the photos may take\n\
+         # [GB; only changes how fast a run is]\n",
     );
     if let Some(c) = crate::look::CHOICES.iter().find(|c| c.0 == appearance) {
         doc["appearance"] = toml_edit::value(c.2);
     }
+    doc["photo_memory_gb"] = toml_edit::value(photo_memory);
     let f = base.join(LIST);
     std::fs::write(&f, doc.to_string()).with_context(|| format!("could not write {}", f.display()))
 }

@@ -235,6 +235,12 @@ Open for the re-tracing:
   stems; or the user's own corrections where there are some], which
   settings it may change, and whether it only proposes [before / after,
   as on the settings screen] or sets them.
+  - Trying many settings on the same photos is fast only while the
+    photos are kept [*Memory* in the sidebar, `hypophocus::plate::Memory`].
+    That limit is not one of the settings to try: it changes the time a
+    run takes, never the results. The button could set it for the
+    computer, though: enough for all photos of the series, at most about
+    a quarter of the computer's memory.
   - A switch for the kind of photo: light seedlings on a dark background
     [Sarah's] or dark seedlings on a light one [e.g. HypoQuantyl's
     photos, and maybe other labs']. Today the detection only looks for

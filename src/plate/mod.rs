@@ -26,6 +26,7 @@ pub mod track;
 use crate::bending::BendingParams;
 use anyhow::{bail, Context, Result};
 use filters::Gray;
+pub use photos::Memory;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -744,6 +745,17 @@ fn preview(g: &Gray) -> (usize, usize, Vec<u8>) {
 
 /// Run the whole analysis.
 pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResult> {
+    run_again(cfg, log, &mut Memory::default())
+}
+
+/// `run` with what the last run left in `memory` [photos and lines that
+/// did not change since are not read and searched again]: the same results,
+/// sooner. Leaves its own there for the next.
+pub fn run_again(
+    cfg: &PlateConfig,
+    log: &(dyn Fn(String) + Sync),
+    memory: &mut Memory,
+) -> Result<PlateResult> {
     let frames = list_frames(&cfg.data.images, &cfg.data.extension)?;
     let nf = frames.len();
     log(format!("{nf} frames in {}", cfg.data.images.display()));
@@ -751,25 +763,33 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
 
     // 1. Detection, a few frames at a time [memory]
     let batch = rayon::current_num_threads().clamp(1, 4);
-    let photos = photos::Photos::new(&frames);
+    let photos = photos::Photos::new(&frames, memory);
+    let settings = serde_json::to_string(p)?;
     let mut dets: Vec<Vec<detect::Detection>> = Vec::with_capacity(nf);
     let all: Vec<usize> = (0..nf).collect();
     for chunk in all.chunks(batch) {
-        let part: Vec<Result<Vec<detect::Detection>>> = chunk
+        let part: Vec<Result<(Vec<detect::Detection>, bool)>> = chunk
             .par_iter()
             .map(|&f| {
+                if let Some(d) = memory.lines(&photos, f, &settings) {
+                    return Ok((d, true));
+                }
                 let (g0, g) = photos.both(f)?;
-                Ok(detect::detect_clean(&g0, g, p))
+                Ok((detect::detect_clean(&g0, g, p), false))
             })
             .collect();
         for (r, &f) in part.into_iter().zip(chunk) {
-            let (d, f) = (r?, &frames[f]);
+            let (d, known) = r?;
             log(format!(
-                "  {}: {} lines, {} kept",
-                f.file_name().unwrap_or_default().to_string_lossy(),
+                "  {}: {} lines, {} kept{}",
+                frames[f].file_name().unwrap_or_default().to_string_lossy(),
                 d.len(),
-                d.iter().filter(|x| x.reject.is_empty()).count()
+                d.iter().filter(|x| x.reject.is_empty()).count(),
+                if known { " [as in the last run]" } else { "" }
             ));
+            if !known {
+                memory.keep_lines(&photos, f, &settings, &d);
+            }
             dets.push(d);
         }
     }
@@ -1364,6 +1384,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         }
     }
 
+    photos.leave(memory);
     Ok(PlateResult {
         fits,
         frames,

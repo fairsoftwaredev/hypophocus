@@ -225,3 +225,29 @@ fn appearance_is_kept() {
     assert_eq!(experiments::read_appearance(&base), egui::ThemePreference::Light);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The memory for the photos: 1 GB unless chosen, kept like the appearance
+/// and beside it. Not in settings.toml: it belongs to the computer.
+#[test]
+fn photo_memory_is_kept() {
+    let (mut h, toml, root) = app("memory");
+    let base = root.join("app");
+    let before = std::fs::read_to_string(&toml).unwrap();
+    assert_eq!(experiments::read_photo_memory(&base), 1.0);
+    click(&mut h, "Memory");
+    click(&mut h, "4 GB [about 140 photos]");
+    assert_eq!(experiments::read_photo_memory(&base), 4.0);
+    experiments::write_appearance(&base, egui::ThemePreference::Dark).unwrap();
+    assert_eq!(experiments::read_photo_memory(&base), 4.0);
+    experiments::write_photo_memory(&base, 2.0).unwrap();
+    assert_eq!(experiments::read_appearance(&base), egui::ThemePreference::Dark);
+    assert_eq!(experiments::list(&base).len(), 1);
+    assert_eq!(std::fs::read_to_string(&toml).unwrap(), before);
+    // Written by hand: a whole number is fine, nonsense is not used
+    let f = base.join("experiments.toml");
+    for (v, gb) in [("3", 3.0), ("-1", 1.0), ("\"lots\"", 1.0)] {
+        std::fs::write(&f, format!("photo_memory_gb = {v}\n")).unwrap();
+        assert_eq!(experiments::read_photo_memory(&base), gb);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

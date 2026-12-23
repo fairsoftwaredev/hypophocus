@@ -8,9 +8,10 @@ use crate::seedlings::{self, Fields, Level, Picked};
 use crate::settings;
 use crate::viewer::{self, View};
 use hypophocus::plate::cuts::{Correction, Corrections, Decision, End, CORRECTIONS, CUTS};
-use hypophocus::plate::{list_frames, PlateConfig};
+use hypophocus::plate::{list_frames, Memory, PlateConfig};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub struct App {
     pub base: PathBuf,
@@ -26,6 +27,8 @@ pub struct App {
     analysis_height: f32,
     /// Light, dark or like the system
     appearance: egui::ThemePreference,
+    /// How much memory the photos may take [GB]
+    photo_memory: f64,
     /// Whether a value or text was being typed in the last frame
     typing: bool,
 }
@@ -47,6 +50,16 @@ pub enum Suggestion {
     /// nothing to check
     LeftOut,
 }
+
+/// Choices for the memory of the photos [GB], with how many photos of 12
+/// megapixels fit.
+const PHOTO_MEMORY: [(f64, &str); 5] = [
+    (0.5, "0.5 GB [about 17 photos of 12 megapixels]"),
+    (1.0, "1 GB [about 35 photos], the default"),
+    (2.0, "2 GB [about 70 photos]"),
+    (4.0, "4 GB [about 140 photos]"),
+    (8.0, "8 GB [about 280 photos]"),
+];
 
 /// Messages from the analysis thread.
 enum RunMsg {
@@ -93,6 +106,10 @@ pub struct Experiment {
     loader: Option<Loader>,
     pub photo_error: Option<String>,
     run: Option<Receiver<RunMsg>>,
+    /// Photos and lines of the last run, for the next: empty during a run
+    memory: Arc<Mutex<Memory>>,
+    /// Most memory for those photos [bytes]
+    photo_memory: usize,
     /// When the analysis was started
     started: Option<std::time::Instant>,
     pub log: Vec<String>,
@@ -105,10 +122,16 @@ pub struct Experiment {
     pub last_canvas: Option<egui::Rect>,
 }
 
+/// Gigabytes, as shown, in bytes.
+fn bytes(gb: f64) -> usize {
+    (gb * (1u64 << 30) as f64) as usize
+}
+
 impl App {
     pub fn new(base: PathBuf) -> Self {
         let experiments = experiments::list(&base);
         let appearance = experiments::read_appearance(&base);
+        let photo_memory = experiments::read_photo_memory(&base);
         App {
             base,
             experiments,
@@ -119,6 +142,7 @@ impl App {
             confirm_clear_all: false,
             analysis_height: 150.0,
             appearance,
+            photo_memory,
             typing: false,
         }
     }
@@ -157,6 +181,8 @@ impl App {
             loader: None,
             photo_error: None,
             run: None,
+            memory: Default::default(),
+            photo_memory: bytes(self.photo_memory),
             started: None,
             log: Vec::new(),
             drag: None,
@@ -473,10 +499,22 @@ impl Experiment {
             .map(|q| [q[1] as f32, q[0] as f32])
     }
 
+    /// Another limit for the photos kept: used at once, or when the run
+    /// going on is finished.
+    fn set_photo_memory(&mut self, bytes: usize) {
+        self.photo_memory = bytes;
+        self.memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .set_limit(bytes);
+    }
+
     fn start_run(&mut self, ctx: &egui::Context) {
         let (tx, rx) = channel();
         let toml = self.toml.clone();
         let ctx = ctx.clone();
+        let memory = self.memory.clone();
+        let limit = self.photo_memory;
         self.log.clear();
         self.log.push("Analysis started...".into());
         self.started = Some(std::time::Instant::now());
@@ -488,7 +526,14 @@ impl Experiment {
             };
             let r = (|| -> anyhow::Result<()> {
                 let cfg = PlateConfig::load(&toml)?;
-                let res = hypophocus::plate::run(&cfg, &|s| send(RunMsg::Log(s)))?;
+                // Taken out for the run: if it fails, the next one starts
+                // afresh
+                let held = || memory.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut m = std::mem::take(&mut *held());
+                m.set_limit(limit);
+                let res =
+                    hypophocus::plate::run_again(&cfg, &|s| send(RunMsg::Log(s)), &mut m)?;
+                *held() = m;
                 let dir = hypophocus::plate::output::write_all(&cfg, &res)?;
                 let dir = dir.canonicalize().unwrap_or(dir);
                 send(RunMsg::Log(format!("Results in {}", dir.display())));
@@ -511,6 +556,8 @@ impl Experiment {
             }
             if let Some(r) = finished {
                 self.run = None;
+                // The limit may have been changed during the run
+                self.set_photo_memory(self.photo_memory);
                 let took = self.started.take().map(|t| t.elapsed()).unwrap_or_default();
                 match r {
                     Ok(()) => {
@@ -680,13 +727,47 @@ impl App {
         });
     }
 
+    /// How much memory the photos may take.
+    fn memory_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Memory", |ui| {
+            ui.set_max_width(290.0);
+            ui.label("Memory for the photos:");
+            for (gb, name) in PHOTO_MEMORY {
+                if ui.radio(self.photo_memory == gb, name).clicked() {
+                    self.photo_memory = gb;
+                    if let Some(e) = &mut self.exp {
+                        e.set_photo_memory(bytes(gb));
+                    }
+                    ui.close();
+                    // Not saved: it is asked for again next time
+                    let _ = experiments::write_photo_memory(&self.base, gb);
+                }
+            }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "The app keeps an experiment's photos while it is open, so a \
+                         re-run is faster. Photos beyond this are read from disk again: \
+                         slower, same results. Choose at most a quarter of this \
+                         computer's memory.",
+                    )
+                    .small(),
+                )
+                .wrap(),
+            );
+        })
+        .response
+        .on_hover_text("How much memory the photos may take");
+    }
+
     fn sidebar_top(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.heading("Experiments");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.appearance_menu(ui)
+                    self.appearance_menu(ui);
+                    self.memory_menu(ui);
                 });
             });
             ui.add_space(4.0);
