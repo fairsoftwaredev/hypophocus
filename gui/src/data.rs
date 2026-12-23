@@ -26,6 +26,8 @@ pub struct FrameCuts {
     pub bottom: Option<Cut>,
     /// The midline before cutting [x, y; base to apex]
     pub uncut: Vec<[f32; 2]>,
+    /// The same before it was pulled through guide points, if it was
+    pub unguided: Option<Vec<[f32; 2]>>,
     /// A suggested line [the guided search found no stem here]: its state
     /// at the last run, "open", "accepted", "fixed" or "ignored"
     pub suggestion: Option<String>,
@@ -77,6 +79,12 @@ impl Cuts {
                         if f.is_null() {
                             return None;
                         }
+                        let line = |v: &Value| -> Option<Vec<[f32; 2]>> {
+                            let xy = |p: &Value| {
+                                Some([p.get(0)?.as_f64()? as f32, p.get(1)?.as_f64()? as f32])
+                            };
+                            Some(v.as_array()?.iter().filter_map(xy).collect())
+                        };
                         Some(FrameCuts {
                             top: f.get("top").and_then(cut),
                             bottom: f.get("bottom").and_then(cut),
@@ -84,21 +92,8 @@ impl Cuts {
                                 .get("suggestion")
                                 .and_then(Value::as_str)
                                 .map(str::to_string),
-                            uncut: f
-                                .get("uncut")
-                                .and_then(Value::as_array)
-                                .map(|a| {
-                                    a.iter()
-                                        .filter_map(|p| {
-                                            let p = p.as_array()?;
-                                            Some([
-                                                p.first()?.as_f64()? as f32,
-                                                p.get(1)?.as_f64()? as f32,
-                                            ])
-                                        })
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
+                            uncut: f.get("uncut").and_then(line).unwrap_or_default(),
+                            unguided: f.get("unguided").and_then(line),
                         })
                     })
                     .collect();

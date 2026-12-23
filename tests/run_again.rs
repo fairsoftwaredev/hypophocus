@@ -2,7 +2,7 @@
 //! of a fresh run, whatever changed in between: on small made-up photos of
 //! bright bending stems.
 
-use hypophocus::plate::cuts::{Correction, Corrections, End, CORRECTIONS};
+use hypophocus::plate::cuts::{nearest, Correction, Corrections, End, CORRECTIONS};
 use hypophocus::plate::{output, run, run_again, Memory, PlateConfig};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -62,6 +62,10 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     }
     v.sort();
     v
+}
+
+fn config_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    files(&dir.join("configuration"))
 }
 
 struct Plate {
@@ -140,6 +144,35 @@ fn the_same_results_as_a_fresh_run() {
     p.correct(vec![]);
     let (known, r) = p.check("no correction any more", &base);
     assert_eq!(known, PHOTOS);
+    assert!(r == first);
+
+    // The line pulled aside through a guide point: only in its own photo
+    let lines = |files: &[(PathBuf, Vec<u8>)]| {
+        let f = files.iter().find(|f| f.0.ends_with("midlines.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&f.1).unwrap();
+        v["seedlings"][1]["midlines"].as_array().unwrap().clone()
+    };
+    let line = |v: &serde_json::Value| -> Vec<[f64; 2]> { serde_json::from_value(v.clone()).unwrap() };
+    let before = lines(&config_files(&dir));
+    let old = line(&before[2]);
+    let q = old[old.len() / 2];
+    let q = [q[0] + 12.0, q[1]];
+    let mut c = Corrections::default();
+    c.set_guides("p2", 2, &[[q[1], q[0]]]);
+    c.save(&dir.join("configuration").join(CORRECTIONS)).unwrap();
+    let (known, r) = p.check("a guide point", &base);
+    assert_eq!(known, PHOTOS);
+    assert!(r != first, "the guide point was used");
+    let after = lines(&config_files(&dir));
+    for k in 0..PHOTOS {
+        assert_eq!(after[k] == before[k], k != 2, "photo {k}");
+    }
+    assert!(nearest(&old, q, 0).unwrap().1 > 8.0);
+    assert!(nearest(&line(&after[2]), q, 0).unwrap().1 < 1.1);
+    let cuts = std::fs::read_to_string(dir.join("configuration").join("cuts.json")).unwrap();
+    assert_eq!(cuts.matches("\"unguided\"").count(), 1);
+    p.correct(vec![]);
+    let (_, r) = p.check("no guide point any more", &base);
     assert!(r == first);
 
     // Other settings: of the detection, all lines are searched for again

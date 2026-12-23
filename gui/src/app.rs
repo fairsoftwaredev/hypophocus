@@ -418,6 +418,31 @@ impl Experiment {
         self.unanalysed = true;
     }
 
+    /// The guide points of a seedling in the shown photo, from the base up
+    /// [x, y].
+    pub fn guides(&self, seedling_number: usize) -> Vec<[f32; 2]> {
+        let Some(image) = self.image_name() else {
+            return Vec::new();
+        };
+        self.corrections
+            .guide_points(&image, seedling_number)
+            .iter()
+            .map(|q| [q[1] as f32, q[0] as f32])
+            .collect()
+    }
+
+    /// Set the guide points of a seedling in the shown photo [none: remove
+    /// them].
+    pub fn set_guides(&mut self, seedling_number: usize, points: &[[f32; 2]]) {
+        let Some(image) = self.image_name() else {
+            return;
+        };
+        let r1 = |v: f32| (v as f64 * 10.0).round() / 10.0;
+        let points: Vec<[f64; 2]> = points.iter().map(|p| [r1(p[1]), r1(p[0])]).collect();
+        self.corrections.set_guides(&image, seedling_number, &points);
+        self.save_corrections();
+    }
+
     /// Set or replace a correction for the shown photo.
     pub fn correct(&mut self, seedling_number: usize, end: End, at: [f32; 2]) {
         let Some(image) = self.image_name() else {
@@ -1094,18 +1119,13 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.add_space(8.0);
         ui.separator();
         ui.label(egui::RichText::new("Cut corrections").strong());
+        let (dots, points) = (&e.corrections.corrections, &e.corrections.guides);
         let here = e.image_name().map_or(0, |img| {
-            e.corrections
-                .corrections
-                .iter()
-                .filter(|c| c.image == img)
-                .count()
+            dots.iter().filter(|c| c.image == img).count()
+                + points.iter().filter(|c| c.image == img).count()
         });
-        ui.small(format!(
-            "{} in all, {} in this photo",
-            e.corrections.corrections.len(),
-            here
-        ));
+        let all = dots.len() + points.len();
+        ui.small(format!("{all} in all, {here} in this photo"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(here > 0, egui::Button::new("Clear this photo"))
@@ -1118,7 +1138,7 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
             }
             if ui
                 .add_enabled(
-                    !e.corrections.corrections.is_empty(),
+                    all > 0,
                     egui::Button::new("Clear all..."),
                 )
                 .clicked()
@@ -1151,7 +1171,8 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
                  - Dashed orange line: a suggested line, where the seedling was not detected. Accept it, ignore it [no data point for that seedling and hour], or drag a dot to fix it. N: next suggestion.\n\
                  - White: set automatically [also where the line just ends, because the cotyledons or the root-shoot junction were not recognised]. Cyan: corrected by you.\n\
                  - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
-                 - Right-click a cyan dot, or point at it and press {DELETE}, to undo.\n\
+                 - Line beside the stem? Grab the line itself and pull it onto the stem. A cyan diamond marks the point, and the line now passes through it, in this photo only. Drag the diamond to move it; pull at another spot for a second one.\n\
+                 - Right-click a cyan dot or diamond, or point at it and press {DELETE}, to undo.\n\
                  - Left/right arrow keys: previous/next photo.\n\
                  - Up/down arrow keys: previous/next seedling; Esc: none selected.\n\
                  - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\

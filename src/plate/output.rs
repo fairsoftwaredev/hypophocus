@@ -826,7 +826,7 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
     let mut s = String::from("{\n");
     let head = json!({
         "version": 1,
-        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. guided: the midline was found by the guided search [along the seedling's line in a neighbouring photo, where the detection missed it]. suggestion: a suggested line, where the guided search found no stem [the line from the neighbouring photo, moved to where it fits best]: open [not decided yet, left out of the analysis], accepted or fixed [a cut point corrected; both counted] or ignored [left out]; decisions are kept in cut_corrections.json. source: auto, corrected [from cut_corrections.json], retraced [corrected, and the midline re-traced to a point off the detected line] or carried [carried over from the correction in photo `from`, until the automatic cut comes within 1 mm again; the midline re-traced to it where needed]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. Written by every run; corrections go into cut_corrections.json, which runs only read.",
+        "about": "Cut points per seedling and frame [x, y full-size pixels]. top: below the cotyledons, bottom: at the root-shoot junction; null: not cut [a frame of null: seedling not found]. guided: the midline was found by the guided search [along the seedling's line in a neighbouring photo, where the detection missed it]. suggestion: a suggested line, where the guided search found no stem [the line from the neighbouring photo, moved to where it fits best]: open [not decided yet, left out of the analysis], accepted or fixed [a cut point corrected; both counted] or ignored [left out]; decisions are kept in cut_corrections.json. source: auto, corrected [from cut_corrections.json], retraced [corrected, and the midline re-traced to a point off the detected line] or carried [carried over from the correction in photo `from`, until the automatic cut comes within 1 mm again; the midline re-traced to it where needed]; auto: where the automatic detection would have cut. uncut: the whole midline before cutting [x, y, base to apex; with any re-traced piece]. unguided: only where the midline was pulled through guide points [`guides` in cut_corrections.json]: the same before that. Written by every run; corrections go into cut_corrections.json, which runs only read.",
         "corrections_file": super::cuts::CORRECTIONS,
     });
     for (k, v) in head.as_object().unwrap() {
@@ -837,16 +837,20 @@ fn write_cuts(r: &PlateResult, dir: &Path) -> Result<()> {
         writeln!(s, "    {{\"seedling\": {}, \"frames\": [", t.number).unwrap();
         let nf = t.frames.len();
         for (f, (d, name)) in t.frames.iter().zip(&r.frames).enumerate() {
+            let xys = |p: &Vec<[f64; 2]>| {
+                p.iter().rev().map(|q| [r1(q[1]), r1(q[0])]).collect::<Vec<_>>()
+            };
             let line = |d: &super::detect::Detection, uncut: Option<&Vec<[f64; 2]>>| {
                 let mut v = json!({
                     "image": frame_name(name),
                     "guided": d.guided,
                     "top": point(&d.top_cut),
                     "bottom": point(&d.bottom_cut),
-                    "uncut": uncut.map_or(Vec::new(), |p| {
-                        p.iter().rev().map(|q| [r1(q[1]), r1(q[0])]).collect::<Vec<_>>()
-                    }),
+                    "uncut": uncut.map_or(Vec::new(), xys),
                 });
+                if let Some(p) = r.unguided.get(&(i, f)) {
+                    v["unguided"] = json!(xys(p));
+                }
                 if let Some(st) = d.suggestion {
                     v["suggestion"] = Value::from(st.name());
                 }

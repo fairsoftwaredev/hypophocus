@@ -2,9 +2,11 @@
 //! cut points, which can be dragged.
 
 use crate::app::{Experiment, Suggestion};
+use crate::data::{Cut, FrameCuts};
 use hypophocus::plate::cuts::Decision;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use hypophocus::plate::cuts::End;
+use hypophocus::plate::guide;
 
 /// Which part of the photo is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,13 +17,23 @@ pub struct View {
     pub center: Pos2,
 }
 
-/// A cut point being dragged.
+/// What can be dragged: one of the two cut points, or a guide point [its
+/// place among the seedling's in this photo, from the base up].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    Cut(End),
+    Guide(usize),
+}
+
+/// A cut point or guide point being dragged.
 #[derive(Clone, Copy, Debug)]
 pub struct Drag {
     /// Index into cuts.seedlings
     pub seedling: usize,
     pub number: usize,
-    pub end: End,
+    pub grip: Grip,
+    /// A guide point just pulled out of the line
+    pub new: bool,
     /// Photo pixels
     pub at: [f32; 2],
 }
@@ -32,16 +44,71 @@ const YELLOW: Color32 = Color32::from_rgb(255, 230, 0);
 const GREY: Color32 = Color32::from_rgba_premultiplied(150, 150, 150, 150);
 /// A suggested line not decided yet
 pub const SUGGESTED: Color32 = Color32::from_rgb(255, 170, 60);
-/// How near the pointer must be to grab a cut point [screen points]
+/// How near the pointer must be to grab a point or a line [screen points]
 const GRAB: f32 = 10.0;
 
-/// A cut point as drawn.
+/// A cut point or guide point as drawn.
 struct Handle {
     seedling: usize,
     number: usize,
-    end: End,
+    grip: Grip,
     at: Pos2,
     corrected: bool,
+}
+
+/// A seedling's line as drawn [photo pixels, base to apex], and what can
+/// be grabbed of it.
+struct Line {
+    seedling: usize,
+    number: usize,
+    pts: Vec<[f32; 2]>,
+    guides: Vec<[f32; 2]>,
+}
+
+/// The point of `pts` nearest to `p`, and its distance.
+fn nearest(pts: &[[f32; 2]], p: [f32; 2]) -> (usize, f32) {
+    pts.iter()
+        .map(|a| (a[0] - p[0]).hypot(a[1] - p[1]))
+        .enumerate()
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((0, f32::INFINITY))
+}
+
+/// The line of seedling `number` as it is now: pulled through its guide
+/// points as the next analysis will do it, while one is dragged, too. Also
+/// whether every point could be used [none is too far from the line].
+fn current(e: &Experiment, number: usize, fc: &FrameCuts) -> (Vec<[f32; 2]>, Vec<[f32; 2]>, bool) {
+    let drag = e.drag.filter(|d| d.number == number);
+    let mut guides = e.guides(number);
+    if let Some(d) = drag {
+        match d.grip {
+            Grip::Guide(k) if d.new => guides.insert(k.min(guides.len()), d.at),
+            Grip::Guide(k) if k < guides.len() => guides[k] = d.at,
+            _ => {}
+        }
+    }
+    let old = fc.unguided.as_ref().unwrap_or(&fc.uncut);
+    if guides.is_empty() {
+        return (old.clone(), guides, true);
+    }
+    // Cut points set by hand or carried over: the line leads there as well
+    let end = |end: End, cut: &Option<Cut>| {
+        let dragged = drag.filter(|d| d.grip == Grip::Cut(end)).map(|d| d.at);
+        let carried = || cut.as_ref().filter(|c| c.source == "carried").map(|c| c.at);
+        dragged
+            .or_else(|| e.correction_at(number, end))
+            .or_else(carried)
+    };
+    let wide = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
+    let many = |v: &[[f32; 2]]| v.iter().map(|&p| wide(p)).collect::<Vec<_>>();
+    let ends = [end(End::Bottom, &fc.bottom), end(End::Top, &fc.top)].map(|p| p.map(wide));
+    match guide::pull(&many(old), &many(&guides), ends, e.settings.pix_per_mm) {
+        Some(p) => {
+            let line = p.line.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
+            (line, guides, true)
+        }
+        None => (old.clone(), guides, false),
+    }
 }
 
 pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
@@ -198,6 +265,7 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
 
     // The seedlings in this photo, and their cut points
     let mut handles: Vec<Handle> = Vec::new();
+    let mut lines: Vec<Line> = Vec::new();
     if let Some(cuts) = &e.cuts {
         for (si, s) in cuts.seedlings.iter().enumerate() {
             let Some(Some(fc)) = s.frames.get(e.frame) else {
@@ -211,21 +279,37 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             {
                 continue;
             }
+            let (pts, guides, _) = current(e, s.number, fc);
             for end in [End::Top, End::Bottom] {
                 let (cut, line_end) = match end {
-                    End::Top => (&fc.top, *fc.uncut.last().unwrap()),
-                    End::Bottom => (&fc.bottom, fc.uncut[0]),
+                    End::Top => (&fc.top, *pts.last().unwrap()),
+                    End::Bottom => (&fc.bottom, pts[0]),
                 };
                 let corr = e.correction_at(s.number, end);
-                let at = corr.or(cut.as_ref().map(|c| c.at)).unwrap_or(line_end);
+                // On the line, also where it was pulled since the last run
+                let cut = cut.as_ref().map(|c| pts[nearest(&pts, c.at).0]);
+                let at = corr.or(cut).unwrap_or(line_end);
                 handles.push(Handle {
                     seedling: si,
                     number: s.number,
-                    end,
+                    grip: Grip::Cut(end),
                     at: Pos2::new(at[0], at[1]),
                     corrected: corr.is_some(),
                 });
             }
+            handles.extend(guides.iter().enumerate().map(|(k, at)| Handle {
+                seedling: si,
+                number: s.number,
+                grip: Grip::Guide(k),
+                at: Pos2::new(at[0], at[1]),
+                corrected: true,
+            }));
+            lines.push(Line {
+                seedling: si,
+                number: s.number,
+                pts,
+                guides,
+            });
         }
     }
     let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -242,17 +326,59 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         .filter(|p| rect.contains(*p) && !space)
         .and_then(near);
 
-    // Dragging a cut point, or the photo
+    // The place on a line [the part analysed] where a guide point can be
+    // pulled out: line, point
+    let on_line = |p: Pos2| -> Option<(usize, usize)> {
+        let q = to_img(&v, rect, p);
+        let cut = |l: &Line, end: End| {
+            let h = handles
+                .iter()
+                .find(|h| h.seedling == l.seedling && h.grip == Grip::Cut(end))?;
+            Some(nearest(&l.pts, [h.at.x, h.at.y]).0)
+        };
+        lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| {
+                let (b, t) = (cut(l, End::Bottom)?, cut(l, End::Top)?);
+                let (k, d) = nearest(l.pts.get(b..=t)?, [q.x, q.y]);
+                (d * v.zoom <= GRAB).then_some((i, b + k, d))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(i, k, _)| (i, k))
+    };
+    let pull_here = pointer
+        .filter(|p| rect.contains(*p) && !space && hovered.is_none() && e.drag.is_none())
+        .and_then(on_line);
+
+    // Dragging a cut point, a guide point, or the photo
     if resp.drag_started() && !space {
-        if let Some(k) = resp.interact_pointer_pos().and_then(near) {
+        // Where the button went down: the pointer has moved a little since
+        let from = ui
+            .input(|i| i.pointer.press_origin())
+            .or(resp.interact_pointer_pos());
+        if let Some(k) = from.and_then(near) {
             let h = &handles[k];
             e.drag = Some(Drag {
                 seedling: h.seedling,
                 number: h.number,
-                end: h.end,
+                grip: h.grip,
+                new: false,
                 at: [h.at.x, h.at.y],
             });
             e.seedling = Some(h.seedling);
+        } else if let Some((i, k)) = from.and_then(on_line) {
+            // A new guide point, after those nearer to the base
+            let l = &lines[i];
+            let before = |g: &&[f32; 2]| nearest(&l.pts, **g).0 < k;
+            e.drag = Some(Drag {
+                seedling: l.seedling,
+                number: l.number,
+                grip: Grip::Guide(l.guides.iter().filter(before).count()),
+                new: true,
+                at: l.pts[k],
+            });
+            e.seedling = Some(l.seedling);
         }
     }
     if resp.dragged() {
@@ -270,8 +396,22 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         }
     }
     if resp.drag_stopped() {
-        if let Some(d) = e.drag.take() {
-            e.correct(d.number, d.end, d.at);
+        if let Some(d) = e.drag {
+            match d.grip {
+                Grip::Cut(end) => e.correct(d.number, end, d.at),
+                Grip::Guide(_) => {
+                    // Too far from the line: back to how it was
+                    let now = e.cuts.as_ref().and_then(|c| {
+                        let fc = c.seedlings.get(d.seedling)?.frames.get(e.frame)?;
+                        let (_, guides, used) = current(e, d.number, fc.as_ref()?);
+                        used.then_some(guides)
+                    });
+                    if let Some(guides) = now {
+                        e.set_guides(d.number, &guides);
+                    }
+                }
+            }
+            e.drag = None;
         }
     }
     // Undo a correction: right-click it, or point at it and press Delete
@@ -280,8 +420,16 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         let del =
             ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace));
         if h.corrected && (resp.secondary_clicked() || del) {
-            let (num, end) = (h.number, h.end);
-            e.uncorrect(num, end);
+            match h.grip {
+                Grip::Cut(end) => e.uncorrect(h.number, end),
+                Grip::Guide(k) => {
+                    let mut guides = e.guides(h.number);
+                    if k < guides.len() {
+                        guides.remove(k);
+                        e.set_guides(h.number, &guides);
+                    }
+                }
+            }
         }
     }
     // A click on a midline picks that seedling
@@ -340,8 +488,8 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         if fc.uncut.len() < 2 {
             continue;
         }
-        let pts: Vec<Pos2> = fc
-            .uncut
+        let line = current(e, s.number, fc).0;
+        let pts: Vec<Pos2> = line
             .iter()
             .map(|a| to_screen(&v, rect, Pos2::new(a[0], a[1])))
             .collect();
@@ -381,23 +529,17 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
         // decided yet: dashed]
         painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, GREY)));
         let pos = |end: End| -> [f32; 2] {
-            if let Some(d) = e.drag.filter(|d| d.seedling == si && d.end == end) {
+            let grip = Grip::Cut(end);
+            if let Some(d) = e.drag.filter(|d| d.seedling == si && d.grip == grip) {
                 return d.at;
             }
             let h = handles
                 .iter()
-                .find(|h| h.seedling == si && h.end == end)
+                .find(|h| h.seedling == si && h.grip == Grip::Cut(end))
                 .unwrap();
             [h.at.x, h.at.y]
         };
-        let idx = |p: [f32; 2]| -> usize {
-            fc.uncut
-                .iter()
-                .enumerate()
-                .map(|(k, a)| (k, (a[0] - p[0]).hypot(a[1] - p[1])))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map_or(0, |x| x.0)
-        };
+        let idx = |p: [f32; 2]| nearest(&line, p).0;
         let (b, t) = (idx(pos(End::Bottom)), idx(pos(End::Top)));
         if t > b + 1 {
             let w = if selected { width + 2.0 } else { width };
@@ -440,11 +582,12 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             let cut = if end == End::Top { &fc.top } else { &fc.bottom };
             let h = handles
                 .iter()
-                .find(|h| h.seedling == si && h.end == end)
+                .find(|h| h.seedling == si && h.grip == Grip::Cut(end))
                 .unwrap();
-            let dragging = e.drag.is_some_and(|d| d.seedling == si && d.end == end);
+            let grip = Grip::Cut(end);
+            let dragging = e.drag.is_some_and(|d| d.seedling == si && d.grip == grip);
             let at = to_screen(&v, rect, Pos2::new(pos(end)[0], pos(end)[1]));
-            let hot = hovered.is_some_and(|k| handles[k].seedling == si && handles[k].end == end);
+            let hot = hovered.is_some_and(|k| handles[k].seedling == si && handles[k].grip == grip);
             if h.corrected || dragging {
                 if let Some(a) = cut.as_ref().and_then(|c| c.auto.or(Some(c.at))) {
                     painter.circle_stroke(
@@ -485,6 +628,22 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             }
         }
     }
+    // Guide points: cyan diamonds; a hollow one where the line can be
+    // grabbed
+    for (k, h) in handles.iter().enumerate() {
+        let Grip::Guide(i) = h.grip else { continue };
+        let drag = e
+            .drag
+            .filter(|d| d.seedling == h.seedling && d.grip == Grip::Guide(i));
+        // A new one is among them from the next frame on
+        let at = drag.map_or(h.at, |d| Pos2::new(d.at[0], d.at[1]));
+        let r = if drag.is_some() || hovered == Some(k) { 9.5 } else { 8.0 };
+        diamond(&painter, to_screen(&v, rect, at), r, true);
+    }
+    if let Some((i, k)) = pull_here.filter(|_| e.drag.is_none()) {
+        let at = lines[i].pts[k];
+        diamond(&painter, to_screen(&v, rect, Pos2::new(at[0], at[1])), 7.0, false);
+    }
     // While dragging a cut point: the photo around it magnified, beside
     // the pointer, with a crosshair on the point
     if let (Some(d), Some(p)) = (e.drag, resp.interact_pointer_pos()) {
@@ -492,8 +651,8 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             .seedlings
             .get(d.seedling)
             .and_then(|s| s.frames.get(e.frame)?.as_ref())
-            .map(|fc| fc.uncut.as_slice())
-            .unwrap_or(&[]);
+            .map(|fc| current(e, d.number, fc).0)
+            .unwrap_or_default();
         magnifier(
             &painter,
             rect,
@@ -502,14 +661,14 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             &v,
             p,
             Pos2::new(d.at[0], d.at[1]),
-            line,
+            &line,
         );
     }
     // Where the shown part is on the whole photo, when it is not all shown
     minimap(&painter, rect, tex_id, img, &v);
     if e.drag.is_some() || (space && resp.dragged()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    } else if hovered.is_some() || (space && resp.hovered()) {
+    } else if hovered.is_some() || pull_here.is_some() || (space && resp.hovered()) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
     // A suggested line's box: what it is, and the choices. For the line the
@@ -574,6 +733,20 @@ fn number_label(painter: &egui::Painter, top: Pos2, text: String, selected: bool
         egui::StrokeKind::Outside,
     );
     painter.galley(pos, galley, colour);
+}
+
+/// A guide point [screen]: filled, or hollow where one could be pulled
+/// out.
+fn diamond(painter: &egui::Painter, at: Pos2, r: f32, filled: bool) {
+    let corners = [(0.0, -r), (r, 0.0), (0.0, r), (-r, 0.0)]
+        .map(|(x, y)| at + Vec2::new(x, y))
+        .to_vec();
+    painter.add(if filled {
+        egui::Shape::convex_polygon(corners, CYAN, Stroke::new(1.5, Color32::BLACK))
+    } else {
+        let dark = Color32::from_black_alpha(120);
+        egui::Shape::convex_polygon(corners, dark, Stroke::new(2.0, CYAN))
+    });
 }
 
 /// How near [screen points] the pointer must come to a suggested line to
@@ -645,7 +818,7 @@ fn suggestion_popup(
                                     choice = Some(Some(Decision::Ignore));
                                 }
                             });
-                            ui.small("Line almost right? Drag a dot to fix it.");
+                            ui.small("Line almost right? Drag a dot, or the line itself, to fix it.");
                             ui.small(format!("Seedling not in this photo? Ignore: {no_point}"));
                         }
                         Suggestion::Accepted => {
@@ -656,7 +829,7 @@ fn suggestion_popup(
                         }
                         Suggestion::Fixed => {
                             ui.small(
-                                "Corrected by you: counted in the analysis. Right-click a cyan dot to undo its correction.",
+                                "Corrected by you: counted in the analysis. Right-click a cyan dot or diamond to undo its correction.",
                             );
                         }
                         // never shown [no box for a seedling left out]

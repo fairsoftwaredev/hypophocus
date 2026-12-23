@@ -16,6 +16,7 @@ pub mod cuts;
 pub mod detect;
 pub mod filters;
 pub mod fit;
+pub mod guide;
 pub mod guided;
 pub mod output;
 mod photos;
@@ -499,6 +500,9 @@ pub struct PlateResult {
     /// Each seedling's midline per frame before it was cut [apex first,
     /// row, col; None where not found]
     pub uncut: Vec<Vec<Option<Vec<[f64; 2]>>>>,
+    /// The same before it was pulled through guide points, by track and
+    /// frame [only those that were]
+    pub unguided: std::collections::HashMap<(usize, usize), Vec<[f64; 2]>>,
     /// Each seedling's part of every frame, for the timelapse [None: not
     /// made]
     pub clips: Vec<Option<Clip>>,
@@ -876,6 +880,26 @@ pub fn run_again(
             }
         }
     }
+    for (k, c) in corr.guides.iter().enumerate() {
+        // Once per seedling and photo
+        if corr.guides[..k]
+            .iter()
+            .any(|o| o.image == c.image && o.seedling == c.seedling)
+        {
+            continue;
+        }
+        if !names.contains(&c.image) {
+            log(format!(
+                "  warning: guide points for image {} ignored: no such image",
+                c.image
+            ));
+        } else if c.seedling == 0 || c.seedling > tracks.len() {
+            log(format!(
+                "  warning: guide points for seedling {} in {} ignored: no such seedling",
+                c.seedling, c.image
+            ));
+        }
+    }
     // The corrections as seedling number, frame, end, point [row, col]
     let own: Vec<(usize, usize, cuts::End, [f64; 2])> = corr
         .corrections
@@ -1057,6 +1081,40 @@ pub fn run_again(
         corr.get(&names[f], number, end)
             .or_else(|| carried.get(&(number, f, end)).map(|c| c.at))
     };
+    // Lines pulled through guide points, each in its own photo only; the
+    // lines as they were, by track and frame
+    let mut unguided = std::collections::HashMap::new();
+    if !corr.guides.is_empty() {
+        for (i, t) in tracks.iter_mut().enumerate() {
+            for (f, slot) in t.frames.iter_mut().enumerate() {
+                let points = corr.guide_points(&names[f], t.number);
+                if points.is_empty() {
+                    continue;
+                }
+                let why = match slot {
+                    None => "it was not found in this photo",
+                    Some(d) => {
+                        let old = d.path.clone();
+                        let end = |end| manual(t.number, f, end);
+                        let (bottom, top) = (end(cuts::End::Bottom), end(cuts::End::Top));
+                        if guide::apply(d, &points, bottom, top, p.pix_per_mm) {
+                            unguided.insert((i, f), old);
+                            continue;
+                        }
+                        "more than 5 mm from the midline"
+                    }
+                };
+                log(format!(
+                    "  warning: guide points for seedling {} in {} ignored: {why}",
+                    t.number, names[f]
+                ));
+            }
+        }
+        log(format!(
+            "{} midline(s) pulled through guide points",
+            unguided.len()
+        ));
+    }
     let mut skipped = Vec::new();
     let mut uncut: Vec<Vec<Option<Vec<[f64; 2]>>>> = tracks
         .iter()
@@ -1397,6 +1455,7 @@ pub fn run_again(
         counts,
         previews,
         uncut,
+        unguided,
         clips,
         suggestions,
     })

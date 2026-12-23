@@ -14,6 +14,9 @@
 //! A point 1 to 5 mm off the midline first re-traces the line along the
 //! stem to it [retrace]; one further away is ignored with a warning [e.g.
 //! after a change of settings has renumbered the seedlings].
+//!
+//! The same file holds the guide points: points the midline itself is
+//! pulled through in one photo [super::guide].
 
 use super::detect::{arc_len, smooth_path, Detection};
 use super::filters::{percentile, sato_bright, Gray};
@@ -59,6 +62,19 @@ pub struct Correction {
     pub y: f64,
 }
 
+/// A point of the midline set by hand: the line is pulled through it
+/// [super::guide]. Several of the same photo and seedling are listed in
+/// their order from the base up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuidePoint {
+    /// Image name without its extension, e.g. DSC_0079
+    pub image: String,
+    pub seedling: usize,
+    /// Full-size pixels
+    pub x: f64,
+    pub y: f64,
+}
+
 /// What the user decided about a suggested line [super::guided].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -87,6 +103,10 @@ pub struct Corrections {
     /// Decisions about suggested lines [written only when there are any]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<Suggestion>,
+    /// Points the midlines are pulled through [written only when there are
+    /// any]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<GuidePoint>,
 }
 
 impl Default for Corrections {
@@ -95,6 +115,7 @@ impl Default for Corrections {
             version: 1,
             corrections: Vec::new(),
             suggestions: Vec::new(),
+            guides: Vec::new(),
         }
     }
 }
@@ -148,7 +169,8 @@ impl Corrections {
 
     /// Remove the corrections that match every filter given [none given:
     /// all of them], and, without a `cut` filter, the decisions about
-    /// suggested lines that match; returns how many were removed.
+    /// suggested lines and the guide points that match; returns how many
+    /// were removed.
     pub fn remove(
         &mut self,
         image: Option<&str>,
@@ -156,7 +178,8 @@ impl Corrections {
         cut: Option<End>,
     ) -> usize {
         let image = image.map(image_name);
-        let before = self.corrections.len() + self.suggestions.len();
+        let count = |c: &Self| c.corrections.len() + c.suggestions.len() + c.guides.len();
+        let before = count(self);
         self.corrections.retain(|c| {
             let hit = image.as_ref().map_or(true, |i| *i == c.image)
                 && seedling.map_or(true, |s| s == c.seedling)
@@ -169,8 +192,13 @@ impl Corrections {
                     && seedling.map_or(true, |s| s == c.seedling);
                 !hit
             });
+            self.guides.retain(|c| {
+                let hit = image.as_ref().map_or(true, |i| *i == c.image)
+                    && seedling.map_or(true, |s| s == c.seedling);
+                !hit
+            });
         }
-        before - self.corrections.len() - self.suggestions.len()
+        before - count(self)
     }
 
     /// Set [or with None, take back] the decision about the suggested line
@@ -195,11 +223,39 @@ impl Corrections {
             .map(|c| c.decision)
     }
 
-    /// Whether a cut point of the seedling was corrected in the image.
+    /// Whether a cut point of the seedling was corrected in the image, or
+    /// its line pulled through a guide point.
     pub fn corrected(&self, image: &str, seedling: usize) -> bool {
         self.corrections
             .iter()
             .any(|c| c.image == image && c.seedling == seedling)
+            || self
+                .guides
+                .iter()
+                .any(|c| c.image == image && c.seedling == seedling)
+    }
+
+    /// The guide points of a seedling in an image, from the base up [row,
+    /// col].
+    pub fn guide_points(&self, image: &str, seedling: usize) -> Vec<[f64; 2]> {
+        self.guides
+            .iter()
+            .filter(|c| c.image == image && c.seedling == seedling)
+            .map(|c| [c.y, c.x])
+            .collect()
+    }
+
+    /// Set the guide points of a seedling in an image, from the base up
+    /// [row, col], in place of the earlier ones; none: remove them.
+    pub fn set_guides(&mut self, image: &str, seedling: usize, points: &[[f64; 2]]) {
+        self.guides
+            .retain(|c| !(c.image == image && c.seedling == seedling));
+        self.guides.extend(points.iter().map(|p| GuidePoint {
+            image: image.to_string(),
+            seedling,
+            x: p[1],
+            y: p[0],
+        }));
     }
 
     /// The point set for this image, seedling and end [row, col].
@@ -480,7 +536,7 @@ impl Ord for Node {
 }
 
 /// Points every `step` pixels along `p`, from its first point.
-fn resample(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+pub(super) fn resample(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     let mut out = vec![p[0]];
     let mut left = step;
     for w in p.windows(2) {
@@ -955,6 +1011,33 @@ mod tests {
             r#"{"version":1,"corrections":[{"image":"DSC_0079","seedling":14,"cut":"top","x":1234.5,"y":1.0}]}"#
         );
         assert_eq!(serde_json::from_str::<Corrections>(&s).unwrap(), k);
+    }
+
+    #[test]
+    fn guide_points() {
+        let mut k = Corrections::default();
+        k.set(c("DSC_0079", 14, End::Top, 1234.5));
+        k.set_guides("DSC_0079", 14, &[[20.0, 10.0], [15.0, 11.5]]);
+        k.set_guides("DSC_0078", 14, &[[1.0, 2.0]]);
+        k.set_guides("DSC_0079", 14, &[[20.0, 10.5], [15.0, 11.5]]); // replaces
+        assert_eq!(k.guides.len(), 3);
+        assert_eq!(
+            k.guide_points("DSC_0079", 14),
+            [[20.0, 10.5], [15.0, 11.5]]
+        );
+        let s = serde_json::to_string(&k).unwrap();
+        assert!(
+            s.contains(r#""guides":[{"image":"DSC_0078","seedling":14,"x":2.0,"y":1.0},"#),
+            "{s}"
+        );
+        assert_eq!(serde_json::from_str::<Corrections>(&s).unwrap(), k);
+        // a line pulled counts as corrected; a cut filter keeps the points,
+        // a whole photo or an empty list drops them
+        assert!(k.corrected("DSC_0078", 14) && !k.corrected("DSC_0078", 15));
+        assert_eq!(k.remove(Some("DSC_0079"), None, Some(End::Top)), 1);
+        assert_eq!(k.remove(Some("DSC_0079"), None, None), 2);
+        k.set_guides("DSC_0078", 14, &[]);
+        assert!(k.guides.is_empty());
     }
 
     #[test]

@@ -153,6 +153,25 @@ Open for the re-tracing:
   carried point can end about 1 mm past the cotyledons where a faint dark
   streak in the agar looks like a stem (seedlings 28 and 30, hours 4 to 6);
   a correction in that photo fixes it.
+- Where the hook is only a dark band between two faint edges, the
+  re-traced line cut across the agar and met the detected line with a
+  corner [seedling 21 of Sarah's series: 40 to 73 degrees in most photos
+  from hour 10 on]. Done: *guide points*, the user pulls the line onto the
+  stem [src/plate/guide.rs].
+- **Smooth curve by itself where the line has a corner** [tried, for
+  later]: where a re-traced line has a corner of more than 40 degrees, fit
+  one smooth curve from the cut point to the stem to the photo [two edges
+  with a darker middle, or bright throughout, less its bending], without
+  any click. Found out so far:
+  - It corrected 12 of 15 photos of that seedling; tip angle steps from
+    hour to hour fell from 9.1 to 4.0 degrees. Hour 17 went wrong.
+  - Only where there is a corner: on stems that are clearly visible the
+    curve is less exact than the line as it is. Used also where it only
+    "fits the photo better", it made 37 of 1853 re-traced lines clearly
+    worse and 7 better; with the corner rule alone 4 and 3.
+  - Comparing with the photos before and after does not help: it mended
+    hour 17, but on made-up faint hooks it broke 59 good lines for 53
+    mended ones.
 - On stems that show as two bright edges it can hop between the edges
   (a small step, about 0.3 mm, on Sarah's seedling 25).
 

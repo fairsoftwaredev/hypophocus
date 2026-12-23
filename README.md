@@ -150,6 +150,12 @@ or type the path in Terminal].
    cotyledons or the root-shoot junction were not recognised], cyan ones
    are yours. Right-click a cyan dot
    [or point at it and press Delete] to undo it.
+   - **Line beside the stem?** Grab the line itself and pull it onto the
+     stem. A cyan diamond [a *guide point*] marks the spot; the line now
+     passes through it as a smooth curve, and is drawn while you pull just
+     as it will be analysed. It counts for this photo only. Often one is
+     enough; pull at another spot for a second one. Drag a diamond to move
+     it, right-click it [or Delete] to remove it.
    - ← → previous/next photo, at the same zoom and image area;
    - ↑ ↓ previous/next seedling, Esc for none;
    - scroll wheel or two-finger swipe to move [in the direction set in
@@ -157,7 +163,7 @@ or type the path in Terminal].
      Logitech MX Master] to move sideways;
    - Ctrl/Cmd + scroll, or pinch, to zoom; *Fit* shows the whole plate;
    - hold Space and drag to move the photo [a drag without Space only
-     moves a dot];
+     moves a dot or a line];
    - while a dot is dragged, a magnifier beside the pointer shows the
      spot with a crosshair; zoomed in, a small map of the whole photo in
      the bottom right corner marks the part shown.
@@ -325,10 +331,21 @@ the app, or by hand]:
   wrong way.
 - A point more than 5 mm from that seedling's midline is ignored with a
   warning [e.g. when changed settings have renumbered the seedlings].
+- `guides` holds the guide points: points of the photo the midline is
+  pulled through, e.g.
+  `{ "image": "DSC_0073", "seedling": 3, "x": 448.5, "y": 175.5 }`; several
+  of the same photo and seedling are listed from the base up. Around them
+  the line becomes one smooth curve, joined to the rest of the midline
+  where the whole line bends least. The photo itself is not looked at
+  again, so the line goes just where you see it. A guide point changes
+  only its own photo [it is not carried over], and is ignored with a
+  warning when it is more than 5 mm from the midline. `cuts.json` keeps the
+  line as it was before as `unguided`.
 - `suggestions` holds what you decided about suggested lines, e.g.
   `{ "image": "DSC_0071", "seedling": 29, "decision": "accept" }` [or
   `"ignore"`]. A suggested line with a corrected point counts without
-  one. `clear-cuts` without `--cut` deletes these decisions too.
+  one. `clear-cuts` without `--cut` deletes these decisions and the guide
+  points too.
 - `hypophocus run` only reads the file and never overwrites it.
 - To delete corrections:
 
