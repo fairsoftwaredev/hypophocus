@@ -1,6 +1,7 @@
 //! Guide points with the mouse: pulled out of a midline, moved, removed.
 
 use egui::{pos2, vec2, PointerButton, Pos2};
+use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use hypophocus::plate::cuts::{Corrections, CORRECTIONS};
 use hypophocus_app::app::App;
@@ -128,5 +129,25 @@ fn pull_move_and_remove() {
     h.step();
     let g = saved("p0");
     assert!(g.len() == 1 && is(g[0], 450.0, 310.0), "{g:?}");
+
+    // The help window over the photo: Delete and right-clicks on it do not
+    // reach a point below it; Escape closes it before anything else
+    h.get_by_label("How to correct...").click();
+    h.run_steps(5);
+    let covered = screen(&h, 310.0, 450.0);
+    let over = h.ctx.layer_id_at(covered).map(|l| l.order);
+    assert_eq!(over, Some(egui::Order::Middle), "the window covers the point");
+    h.event(egui::Event::PointerMoved(covered));
+    h.step();
+    h.key_press(egui::Key::Delete);
+    h.step();
+    click(&mut h, (310.0, 450.0), PointerButton::Secondary);
+    assert_eq!(saved("p0").len(), 1);
+    assert!(h.state().help && h.state().exp.as_ref().unwrap().seedling.is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().help && h.state().exp.as_ref().unwrap().seedling.is_some());
+    click(&mut h, (310.0, 450.0), PointerButton::Secondary);
+    assert!(saved("p0").is_empty(), "closed: the point can be reached again");
     std::fs::remove_dir_all(&root).unwrap();
 }

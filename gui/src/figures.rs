@@ -465,9 +465,10 @@ pub fn carry(p: &Pic, v: &Val) {
         if i == 2 {
             p.dot(s.p(1.0), CYAN);
         } else if right {
-            p.dot(s.p(1.0), WHITE);
+            // As on the photo: a ring, open inside
+            let dark = Color32::from_black_alpha(120);
             p.painter
-                .circle_stroke(p.at(s.p(1.0)), 7.5 * p.k, Stroke::new(2.0 * p.k, CYAN));
+                .circle(p.at(s.p(1.0)), 5.0 * p.k, dark, Stroke::new(2.5 * p.k, CYAN));
         } else {
             p.dot(s.p(0.62), WHITE);
         }
@@ -1015,6 +1016,289 @@ pub fn previews(p: &Pic, v: &Val) {
                 p.round(&l, 5.0, PALE);
                 p.line(&l, 2.0, RED);
             }
+        }
+    }
+}
+
+// The pictures of "How to correct" [see help.rs]: the steps of each
+// correction, one picture each.
+
+/// The mouse pointer, its tip at `p`.
+fn mouse(p: &Pic, q: P) {
+    let v: Vec<Pos2> = [
+        (0.0, 0.0),
+        (0.0, 19.0),
+        (4.6, 15.0),
+        (8.0, 22.5),
+        (11.4, 21.0),
+        (8.1, 13.6),
+        (14.0, 13.2),
+    ]
+    .iter()
+    .map(|d| p.at((q.0 + d.0, q.1 + d.1)))
+    .collect();
+    // Two convex parts [the arrow, its tail], under one outline
+    let white = |v: Vec<Pos2>| Shape::convex_polygon(v, WHITE, Stroke::NONE);
+    p.painter.add(Shape::closed_line(v.clone(), Stroke::new(3.0 * p.k, Color32::BLACK)));
+    p.painter.add(white(vec![v[0], v[1], v[2]]));
+    p.painter.add(white(vec![v[0], v[2], v[5], v[6]]));
+    p.painter.add(white(vec![v[2], v[3], v[4], v[5]]));
+}
+
+/// An arrow from `a` to `b`: what was dragged.
+fn dragged(p: &Pic, a: P, b: P) {
+    let l = (b.0 - a.0).hypot(b.1 - a.1);
+    let u = ((b.0 - a.0) / l, (b.1 - a.1) / l);
+    let at = |along: f32, aside: f32| {
+        (a.0 + along * u.0 - aside * u.1, a.1 + along * u.1 + aside * u.0)
+    };
+    p.dashed(&[at(0.0, 0.0), at(l, 0.0)], 2.0, YELLOW);
+    p.line(&[at(l - 7.0, 5.0), at(l, 0.0), at(l - 7.0, -5.0)], 2.0, YELLOW);
+}
+
+/// A guide point; hollow: where one can be pulled out.
+fn diamond(p: &Pic, q: P, filled: bool) {
+    let r = if filled { 7.5 } else { 6.5 };
+    let v = [(0.0, -r), (r, 0.0), (0.0, r), (-r, 0.0)]
+        .map(|d| p.at((q.0 + d.0, q.1 + d.1)))
+        .to_vec();
+    p.painter.add(if filled {
+        Shape::convex_polygon(v, CYAN, Stroke::new(1.5 * p.k, Color32::BLACK))
+    } else {
+        Shape::convex_polygon(v, Color32::from_black_alpha(120), Stroke::new(2.0 * p.k, CYAN))
+    });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Button {
+    Left,
+    Right,
+}
+
+/// A mouse with the button to press in cyan.
+fn press(p: &Pic, q: P, button: Button) {
+    let (w, h) = (22.0, 32.0);
+    let r = Rect::from_center_size(p.at(q), p.k * egui::vec2(w, h));
+    let low = r.min.y + 0.42 * r.height();
+    let half = match button {
+        Button::Left => Rect::from_min_max(r.min, egui::pos2(r.center().x, low)),
+        Button::Right => Rect::from_min_max(r.center_top(), egui::pos2(r.max.x, low)),
+    };
+    let round = 10.0 * p.k;
+    p.painter.rect_filled(r, round, pale(0.95));
+    let c = round.round() as u8;
+    let corner = match button {
+        Button::Left => egui::CornerRadius { nw: c, ..Default::default() },
+        Button::Right => egui::CornerRadius { ne: c, ..Default::default() },
+    };
+    p.painter.rect_filled(half.shrink(0.5 * p.k), corner, CYAN);
+    let black = Stroke::new(1.5 * p.k, Color32::BLACK);
+    p.painter
+        .line_segment([r.center_top(), egui::pos2(r.center().x, low)], black);
+    p.painter
+        .line_segment([egui::pos2(r.min.x, low), egui::pos2(r.max.x, low)], black);
+    p.painter.rect_stroke(r, round, black, StrokeKind::Middle);
+}
+
+/// The seedling of the cut point's pictures, and where its line ends when
+/// it runs on into the cotyledons.
+const LARGE: Stem = Stem { x: 105.0, y: 132.0, h: 88.0, lean: 24.0, w: 17.0, b: 1.0 };
+const TOO_FAR: P = (96.0, 22.0);
+
+/// Its top cut point where `top` says: too far up, or right [below the
+/// cotyledons].
+fn cut(p: &Pic, top: P, c: Color32) {
+    let s = LARGE;
+    seed_coat(p, &s);
+    p.stem(&s);
+    p.line(&s.line(0.0, 1.0), 3.0, RED);
+    if top != s.p(1.0) {
+        p.line(&[s.p(1.0), top], 3.0, RED);
+    }
+    p.dot(s.p(0.0), WHITE);
+    p.dot(top, c);
+}
+
+pub fn cut_wrong(p: &Pic) {
+    cut(p, TOO_FAR, WHITE);
+    mouse(p, (TOO_FAR.0 + 2.0, TOO_FAR.1 + 3.0));
+}
+
+pub fn cut_dragged(p: &Pic) {
+    let end = LARGE.p(1.0);
+    cut(p, end, CYAN);
+    p.painter
+        .circle_stroke(p.at(TOO_FAR), 5.0 * p.k, Stroke::new(1.5 * p.k, Color32::BLACK));
+    let path = |t: f32| (TOO_FAR.0 + t * (end.0 - TOO_FAR.0), TOO_FAR.1 + t * (end.1 - TOO_FAR.1));
+    dragged(p, path(0.2), path(0.78));
+    // The magnifier
+    let (a, b) = ((168.0, 20.0), (226.0, 78.0));
+    let m = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+    p.fill(a, b, BACK);
+    p.round(&[(m.0 - 6.0, b.1 - 9.0), m], 18.0, pale(1.0));
+    p.line(&[(m.0 - 6.5, b.1 - 1.0), m], 2.0, RED);
+    p.line(&[(a.0, m.1), (b.0, m.1)], 1.5, CYAN);
+    p.line(&[(m.0, a.1), (m.0, b.1)], 1.5, CYAN);
+    p.frame(a, b, 2.0, WHITE);
+    mouse(p, (end.0 + 2.0, end.1 + 3.0));
+    press(p, (197.0, 112.0), Button::Left);
+}
+
+pub fn cut_right(p: &Pic) {
+    cut(p, LARGE.p(1.0), CYAN);
+}
+
+/// The bent stem of the guide point's pictures from its base up, and the
+/// line that cuts across below its bend.
+fn bent() -> (Vec<P>, Vec<P>) {
+    let mut v: Vec<P> = (0..=14).map(|i| (182.0, 152.0 - 4.0 * i as f32)).collect();
+    for i in 1..=16 {
+        let a = std::f32::consts::FRAC_PI_2 * i as f32 / 16.0;
+        v.push((112.0 + 70.0 * a.cos(), 96.0 - 58.0 * a.sin()));
+    }
+    v.extend((1..=6).map(|i| (112.0 - 5.0 * i as f32, 38.0)));
+    let mut l = v[..=14].to_vec();
+    l.extend([(150.0, 80.0), (126.0, 58.0), (106.0, 43.0), v[v.len() - 1]]);
+    (v, l)
+}
+
+/// Where the line is grabbed, and where the point goes.
+const GRABBED: P = (138.0, 69.0);
+const PULLED: P = (161.5, 55.0);
+
+fn bent_stem(p: &Pic) {
+    let (v, _) = bent();
+    let e = v[v.len() - 1];
+    p.leaves((e.0 - 2.0, e.1), -92.0, 1.0, 0.9);
+    // Faint in the bend: why the line missed it
+    p.round(&v, 13.0, pale(0.45));
+    p.round(&v[..=13], 13.0, pale(1.0));
+}
+
+fn wrong_line(p: &Pic) {
+    let (v, l) = bent();
+    p.line(&l, 3.0, RED);
+    p.dot(v[0], WHITE);
+    p.dot(v[v.len() - 1], CYAN);
+}
+
+fn right_line(p: &Pic) {
+    let (v, _) = bent();
+    p.line(&v, 3.0, RED);
+    p.dot(v[0], WHITE);
+    p.dot(v[v.len() - 1], CYAN);
+}
+
+pub fn guide_grab(p: &Pic) {
+    bent_stem(p);
+    wrong_line(p);
+    diamond(p, GRABBED, false);
+    mouse(p, (GRABBED.0 + 2.0, GRABBED.1 + 3.0));
+}
+
+pub fn guide_pull(p: &Pic) {
+    bent_stem(p);
+    let (_, l) = bent();
+    p.dashed(&l[14..], 1.5, pale(0.75));
+    right_line(p);
+    dragged(p, GRABBED, (PULLED.0 - 7.0, PULLED.1 + 4.2));
+    diamond(p, PULLED, true);
+    mouse(p, (PULLED.0 + 2.0, PULLED.1 + 3.0));
+    press(p, (222.0, 60.0), Button::Left);
+}
+
+pub fn guide_done(p: &Pic) {
+    bent_stem(p);
+    right_line(p);
+    diamond(p, PULLED, true);
+}
+
+pub fn undo_point(p: &Pic) {
+    guide_done(p);
+    mouse(p, (PULLED.0 + 2.0, PULLED.1 + 3.0));
+    press(p, (222.0, 60.0), Button::Right);
+}
+
+pub fn undone(p: &Pic) {
+    bent_stem(p);
+    wrong_line(p);
+}
+
+/// Three photos; the cut corrected in the last one, the others as they
+/// were or with the correction carried over.
+pub fn carried(p: &Pic, over: bool) {
+    carry(p, &Val::Yes(over));
+}
+
+/// A faint seedling with a suggested line: open, or decided.
+fn suggested(p: &Pic) -> Stem {
+    let s = Stem { b: 0.3, ..one() };
+    p.stem(&s);
+    s
+}
+
+const ORANGE: Color32 = crate::viewer::SUGGESTED;
+
+pub fn suggestion_open(p: &Pic) {
+    let s = suggested(p);
+    p.dashed(&s.line(0.0, 1.0), 3.0, ORANGE);
+    p.dot(s.p(0.0), WHITE);
+    p.dot(s.p(1.0), WHITE);
+    p.text((150.0, 40.0), Align2::LEFT_CENTER, "29 ?", 15.0, ORANGE);
+}
+
+pub fn suggestion_accepted(p: &Pic) {
+    let s = suggested(p);
+    p.midline(&s);
+    p.text((150.0, 40.0), Align2::LEFT_CENTER, "29", 15.0, YELLOW);
+    p.mark((205.0, 40.0), true);
+    press(p, (205.0, 84.0), Button::Left);
+}
+
+pub fn suggestion_ignored(p: &Pic) {
+    let s = suggested(p);
+    p.dashed(&s.line(0.0, 1.0), 1.5, pale(0.6));
+    p.text((150.0, 40.0), Align2::LEFT_CENTER, "29", 15.0, pale(0.6));
+    p.mark((205.0, 40.0), false);
+    press(p, (205.0, 84.0), Button::Left);
+}
+
+/// The marks on the photo, for the list of what they mean: each alone, on
+/// a piece of the red line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    White,
+    Cyan,
+    Ring,
+    Diamond,
+    Dashed,
+}
+
+pub fn mark(painter: &egui::Painter, rect: Rect, m: Mark) {
+    painter.rect_filled(rect, 5.0, BACK);
+    let c = rect.center();
+    let ends = [egui::pos2(rect.min.x + 5.0, c.y), egui::pos2(rect.max.x - 5.0, c.y)];
+    let black = Stroke::new(2.0, Color32::BLACK);
+    if m == Mark::Dashed {
+        painter.extend(Shape::dashed_line(&ends, Stroke::new(3.0, ORANGE), 7.0, 5.0));
+        return;
+    }
+    painter.line_segment(ends, Stroke::new(3.0, RED));
+    match m {
+        Mark::White => {
+            painter.circle(c, 5.5, WHITE, black);
+        }
+        Mark::Cyan => {
+            painter.circle(c, 5.5, CYAN, black);
+        }
+        Mark::Ring => {
+            painter.circle(c, 5.5, Color32::from_black_alpha(120), Stroke::new(2.5, CYAN));
+        }
+        _ => {
+            let v = [(0.0, -7.0), (7.0, 0.0), (0.0, 7.0), (-7.0, 0.0)]
+                .map(|(x, y)| c + egui::vec2(x, y))
+                .to_vec();
+            painter.add(Shape::convex_polygon(v, CYAN, Stroke::new(1.5, Color32::BLACK)));
         }
     }
 }

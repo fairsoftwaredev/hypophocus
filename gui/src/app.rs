@@ -23,6 +23,8 @@ pub struct App {
     pub exp: Option<Experiment>,
     /// Asks before deleting all corrections
     confirm_clear_all: bool,
+    /// The "How to correct" window is open
+    pub help: bool,
     /// Height of the analysis at the bottom of the sidebar [last frame]
     analysis_height: f32,
     /// Light, dark or like the system
@@ -200,6 +202,7 @@ impl App {
             missing: None,
             exp: None,
             confirm_clear_all: false,
+            help: false,
             analysis_height: 150.0,
             appearance,
             photo_memory,
@@ -716,7 +719,12 @@ impl App {
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !egui::Popup::is_any_open(&ctx)
             && !self.typing;
-        if let Some(e) = self.exp.as_mut().filter(|e| esc && e.drag.is_none()) {
+        let dragging = self.exp.as_ref().is_some_and(|e| e.drag.is_some());
+        let close_help = esc && self.help && !dragging;
+        if close_help {
+            self.help = false;
+        }
+        if let Some(e) = self.exp.as_mut().filter(|e| esc && !close_help && e.drag.is_none()) {
             // On the settings screen: back to the photos
             if e.settings_screen.take().is_none() {
                 e.seedling = None;
@@ -757,6 +765,9 @@ impl App {
                 Some(e) => viewer::show(ui, e),
                 }
             });
+        if self.help && self.exp.is_some() {
+            crate::help::show(&ctx, &mut self.help);
+        }
         self.typing = ctx.text_edit_focused();
     }
 
@@ -996,12 +1007,17 @@ impl App {
             ui.separator();
             ui.heading(&e.name);
             ui.add_space(4.0);
-            experiment_panel(ui, e, &mut self.confirm_clear_all);
+            experiment_panel(ui, e, &mut self.confirm_clear_all, &mut self.help);
         });
     }
 }
 
-fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &mut bool) {
+fn experiment_panel(
+    ui: &mut egui::Ui,
+    e: &mut Experiment,
+    confirm_clear_all: &mut bool,
+    help: &mut bool,
+) {
     // Photos
     ui.label(egui::RichText::new("Photos").strong());
     ui.add(egui::Label::new(egui::RichText::new(e.photos.display().to_string()).small()).wrap());
@@ -1164,25 +1180,9 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
             });
         }
         ui.add_space(4.0);
-        ui.collapsing("How to correct", |ui| {
-            use crate::platform::{COMMAND, DELETE};
-            ui.small(format!(
-                "- Drag a dot to where the hypocotyl really starts or ends. While dragging, a magnifier beside the pointer shows the spot, with a crosshair on the dot.\n\
-                 - Top dot: below the cotyledons. Bottom dot: root-shoot junction.\n\
-                 - Dashed orange line: a suggested line, where the seedling was not detected. Accept it, ignore it [no data point for that seedling and hour], or drag a dot to fix it. N: next suggestion.\n\
-                 - White: set automatically [also where the line just ends, because the cotyledons or the root-shoot junction were not recognised]. Cyan: corrected by you.\n\
-                 - Cyan ring: carried over from your correction in a nearby photo, until the automatic one is right again. Drag it to correct it.\n\
-                 - Line beside the stem? Grab the line itself and pull it onto the stem. A cyan diamond marks the point, and the line now passes through it, in this photo only. Drag the diamond to move it; pull at another spot for a second one.\n\
-                 - Right-click a cyan dot or diamond, or point at it and press {DELETE}, to undo.\n\
-                 - Left/right arrow keys: previous/next photo.\n\
-                 - Up/down arrow keys: previous/next seedling; Esc: none selected.\n\
-                 - Scroll or swipe with two fingers to move, Shift + scroll moves sideways.\n\
-                 - {COMMAND} + scroll, or pinch, to zoom.\n\
-                 - Hold Space and drag to move the photo.\n\
-                 - Zoomed in, the small photo in the bottom right corner shows where you are.\n\
-                 - Then press \"Re-run analysis\" at the bottom."
-            ));
-        });
+        if ui.button("How to correct...").clicked() {
+            *help = !*help;
+        }
     }
 }
 

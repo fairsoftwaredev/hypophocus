@@ -314,7 +314,10 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
             });
         }
     }
-    let pointer = ui.input(|i| i.pointer.interact_pos());
+    // [not through a window or menu that lies on the photo]
+    let pointer = ui
+        .input(|i| i.pointer.interact_pos())
+        .filter(|_| resp.contains_pointer() || resp.dragged() || resp.drag_stopped());
     let near = |p: Pos2| -> Option<usize> {
         handles
             .iter()

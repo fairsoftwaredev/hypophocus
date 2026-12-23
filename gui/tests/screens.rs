@@ -193,10 +193,12 @@ fn screenshots() {
         .is_none());
     save(&mut h, &out, "4c_correction_removed.png");
 
-    // The help in the sidebar, opened
-    h.get_by_label("How to correct").click();
+    // The help window, opened and closed again
+    h.get_by_label("How to correct...").click();
     h.run_steps(3);
     save(&mut h, &out, "4d_how_to_correct.png");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
 
     // 5. The photo before, same view [left arrow]
     h.key_press(egui::Key::ArrowLeft);
