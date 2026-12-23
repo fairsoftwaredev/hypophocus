@@ -177,6 +177,13 @@ Open for the re-tracing:
 
 ## Other open items
 
+- **Code review findings:** go through them again on the current code
+  before fixing any [much has changed since the review].
+- **Single photo, cotyledons** [follow-up]: with one photo the cotyledons
+  are missed more often than in a series [about 8 of 49 seedlings in each
+  photo of Sarah's plate], and 13 % of the tip angles are more than 10
+  degrees off until the cut is set by hand. Point out in the app which
+  seedlings have no cotyledon cut.
 - **Seedlings missing in some photos:** first see how far a guided
   search goes before anything is drawn by hand. Agreed so far:
   - Tracking fixed: a seedling no longer loses its line to a track far

@@ -21,6 +21,7 @@ pub mod guided;
 pub mod output;
 mod photos;
 pub mod regr;
+pub mod single;
 pub mod timelapse;
 pub mod track;
 
@@ -1343,7 +1344,10 @@ pub fn run_again(
     let ppm = p.pix_per_mm;
     let window = ((cfg.growth.window_hours / cfg.data.hours_per_frame).round() as usize).max(1);
     let s = regr::distances(cfg.growth.max_mm * ppm);
-    let growth: Vec<Option<regr::SeedlingGrowth>> = if cfg.growth.regr {
+    let growth: Vec<Option<regr::SeedlingGrowth>> = if nf == 1 {
+        log("One photo: its bending is analysed; growth and curves over time need more photos".into());
+        vec![None; tracks.len()]
+    } else if cfg.growth.regr {
         if window >= nf {
             bail!("growth.window_hours spans all {nf} frames: use a shorter window");
         }

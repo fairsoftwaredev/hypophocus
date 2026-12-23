@@ -141,7 +141,9 @@ pub fn show(ui: &mut egui::Ui, e: &mut Experiment) {
                 parts.push(format!("seedling {s}"));
             }
             parts.push(e.image_name().unwrap_or_default());
-            parts.push(format!("hour {}", hypophocus::plot::label(e.hours())));
+            if n > 1 {
+                parts.push(format!("hour {}", hypophocus::plot::label(e.hours())));
+            }
             parts.push(format!("photo {} of {n}", e.frame + 1));
             ui.label(
                 egui::RichText::new(parts.join("   |   "))

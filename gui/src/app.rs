@@ -1009,8 +1009,9 @@ fn experiment_panel(ui: &mut egui::Ui, e: &mut Experiment, confirm_clear_all: &m
         ui.colored_label(look::error(ui), err);
     } else if !e.frames.is_empty() {
         ui.small(format!(
-            "{} photos (.{})",
+            "{} photo{} (.{})",
             e.frames.len(),
+            if e.frames.len() == 1 { "" } else { "s" },
             e.settings.extension
         ));
     }

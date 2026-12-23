@@ -231,6 +231,28 @@ folder, `output = "../results"` the results folder. Corrections,
 The scale [`pix_per_mm`] matters for every number in mm: measure it on a
 ruler in the photos [the test series has none; 30 is an estimate].
 
+## Only one photo
+
+An experiment can also be a single photo, e.g. the last one, when only the
+final bending matters. Put it in a folder of its own and run it like any
+other experiment. Without other photos there is no growth and nothing over
+time; you get
+
+- `plots/tip_angle.png`: a dot per seedling [with its number], a column per
+  group, the mean and its standard error; the angle is measured from
+  upright, so the photo must stand straight;
+- `plots/curvature.png`: how strongly the stem bends at each distance from
+  the apex, a line per group;
+- `raw_data/bending_per_seedling.csv` and `raw_data/bending_groups.csv`: the
+  numbers behind them.
+
+Check the cut points at the cotyledons before using the numbers: with
+nothing to compare, they are missed more often than in a series. Each photo
+of a 24-photo series analysed alone gave the same tip angle as in the series
+[to 1 degree] for 79 % of the seedlings, and one more than 10 degrees off
+for 13 %, mostly where the cotyledons were not found. Drag the end of the
+line to just below the cotyledons there, as in any experiment.
+
 ## Picking seedlings and groups
 
 1. Run once with `select`, `exclude` and `groups` empty. `overview.png`
@@ -474,6 +496,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `raw_data/velocity.csv`, `raw_data/regr.csv`, `plots/growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
 | `raw_data/regr_map.csv`, `plots/regr_map.png` | mean REGR over time and distance |
 | `raw_data/regr_map_<group>.csv`, `plots/regr_map_groups.png` | the same per group; the figure has a map per group on one colour scale |
+| `raw_data/bending_per_seedling.csv`, `raw_data/bending_groups.csv` | only with a single photo: tip angle of each seedling; per group: mean, sem, standard deviation, n |
 | `raw_data/tip_angle.csv`, `raw_data/tip_angle_relative.csv`, `plots/tip_angle.png` | tip angle per frame: mean, sem, n, each seedling |
 | `raw_data/curvature.csv`, `raw_data/curvature_sem.csv`, `plots/curvature.png` | mean curvature over distance and time |
 | `raw_data/curvature_<group>.csv`, `raw_data/curvature_<group>_sem.csv`, `plots/curvature_groups.png` | the same per group; the figure has a map per group on one colour scale |

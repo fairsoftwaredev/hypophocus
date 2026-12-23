@@ -38,6 +38,8 @@
 //!   group, on one colour scale]; `previews/` [`previews = true`: the overview for every
 //!   frame]
 //!   - `fits/`: a figure per seedling: its data and fits
+//! - an experiment of one photo gets other tables and figures for its
+//!   bending instead of those over time [super::single]
 //! - `timelapse/`: an animated GIF per seedling and per group: `plain/`,
 //!   `midline/`, `curvature/` [super::timelapse; `plot.timelapse`]
 
@@ -107,6 +109,16 @@ fn has_groups(cfg: &PlateConfig) -> bool {
     cfg.groups.0.iter().any(|(_, v)| !v.is_empty())
 }
 
+/// How a seedling is used, as the tables call it.
+pub(super) fn use_name(u: &Use) -> &'static str {
+    match u {
+        Use::Used => "used",
+        Use::Flagged(_) => "bending only",
+        Use::Dropped(_) => "left out",
+        Use::NotSelected => "not selected",
+    }
+}
+
 fn frame_name(p: &Path) -> String {
     p.file_stem()
         .unwrap_or_default()
@@ -114,7 +126,7 @@ fn frame_name(p: &Path) -> String {
         .into_owned()
 }
 
-fn write(path: &Path, s: &str) -> Result<()> {
+pub(super) fn write(path: &Path, s: &str) -> Result<()> {
     std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
 }
 
@@ -132,11 +144,10 @@ fn draw_frame(
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
     // The title, smaller where the frame is narrow; the numbers below it
-    let title = format!(
-        "{}  (hour {})",
-        frame_name(&r.frames[f]),
-        crate::plot::label(f as f64 * hpf)
-    );
+    let mut title = frame_name(&r.frames[f]);
+    if nf > 1 {
+        write!(title, "  (hour {})", crate::plot::label(f as f64 * hpf)).unwrap();
+    }
     let margin = (fw * 0.04).clamp(6.0, 20.0);
     let mut size = 30.0;
     while size > 12.0 && pic.text_width(&title, size) > fw - 2.0 * margin {
@@ -263,8 +274,10 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
     let nf = r.frames.len();
     let get = |f: usize| r.previews.iter().find(|p| p.0 == f);
     if let (Some(a), Some(b)) = (get(0), get(nf - 1)) {
+        // One photo: only once
+        let two = nf > 1;
         let gap = 20;
-        let w = a.1 + gap + b.1;
+        let w = if two { a.1 + gap + b.1 } else { a.1 };
         let h = a.2.max(b.2);
         // The legend in as many lines as the width needs [smaller text in
         // a narrow picture], each group of marks starting a new line
@@ -304,14 +317,20 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, plots: &Path) -> Result<()
                 "cyan ring: carried over from a correction in a neighbouring photo [see cuts.json]",
             ][..],
         ] {
-            lines.extend(legend_lines(&probe, group, size, width));
+            // One photo: without what needs others
+            let other_photos = ["orange:", "dashed:", "cyan ring:"];
+            let mut group = group.to_vec();
+            group.retain(|s| two || !other_photos.iter().any(|o| s.starts_with(o)));
+            lines.extend(legend_lines(&probe, &group, size, width));
         }
         let step = (size * 1.43).round() as usize;
         let mut pic = Picture::new(w, h + 10 + (groups.len() + lines.len()) * step)?;
         pic.grey(0, 0, a.1, a.2, &a.3);
-        pic.grey(a.1 + gap, 0, b.1, b.2, &b.3);
         draw_frame(&mut pic, cfg, r, 0, 0.0, a.1 as f64);
-        draw_frame(&mut pic, cfg, r, nf - 1, (a.1 + gap) as f64, b.1 as f64);
+        if two {
+            pic.grey(a.1 + gap, 0, b.1, b.2, &b.3);
+            draw_frame(&mut pic, cfg, r, nf - 1, (a.1 + gap) as f64, b.1 as f64);
+        }
         let side = square_width(&probe, size) as usize - 8;
         for (k, row) in groups.iter().enumerate() {
             let y = h + 8 + k * step;
@@ -377,6 +396,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     let ppm = cfg.detection.pix_per_mm;
     let hpf = cfg.data.hours_per_frame;
     let nf = r.frames.len();
+    // One photo: no growth and nothing over time [super::single]
+    let series_of_photos = nf > 1;
     let hours: Vec<f64> = (0..nf).map(|f| f as f64 * hpf).collect();
     let numbers: Vec<usize> = r.tracks.iter().map(|t| t.number).collect();
     let used: Vec<usize> = (0..r.tracks.len())
@@ -397,11 +418,10 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         let first = t.frames.iter().flatten().next().unwrap();
         let guided = t.frames.iter().flatten().filter(|d| d.guided).count();
         let last = t.frames.iter().rev().flatten().next().unwrap();
-        let (use_s, why) = match u {
-            Use::Used => ("used", String::new()),
-            Use::Flagged(w) => ("bending only", w.clone()),
-            Use::Dropped(w) => ("left out", w.clone()),
-            Use::NotSelected => ("not selected", String::new()),
+        let use_s = use_name(u);
+        let why = match u {
+            Use::Flagged(w) | Use::Dropped(w) => w.clone(),
+            Use::Used | Use::NotSelected => String::new(),
         };
         writeln!(
             s,
@@ -454,7 +474,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     });
 
     // Growth
-    if cfg.growth.regr {
+    if cfg.growth.regr && series_of_photos {
         let dist: Vec<f64> = r.distances_px.iter().map(|d| d / ppm).collect();
         let vel: Vec<(usize, &[f64])> = used
             .iter()
@@ -659,7 +679,9 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     .collect()
             };
             write_angle_csv(&raw.join("tip_angle.csv"), abs, &per(false), hpf)?;
-            write_angle_csv(&raw.join("tip_angle_relative.csv"), rel, &per(true), hpf)?;
+            if series_of_photos {
+                write_angle_csv(&raw.join("tip_angle_relative.csv"), rel, &per(true), hpf)?;
+            }
             let others = |rel: bool| -> Vec<&[f64]> {
                 b.averaged
                     .iter()
@@ -672,41 +694,43 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     })
                     .collect()
             };
-            line_figure(
-                &[
-                    LinePanel {
-                        title: format!(
-                            "Tip angle (deg, + = {side})\n{} seedlings",
-                            b.averaged.len()
-                        ),
-                        ylabel: "angle (deg)".into(),
-                        hours: &hours,
-                        mean: &abs.mean,
-                        sem: &abs.sem,
-                        others: others(false),
-                        range: cfg.plot.tip_angle_range,
-                        xlabel: String::new(),
-                        fit: None,
-                        series: Vec::new(),
-                        colour: None,
-                    },
-                    LinePanel {
-                        title: "Change since the first frame (deg)".into(),
-                        ylabel: "angle (deg)".into(),
-                        hours: &hours,
-                        mean: &rel.mean,
-                        sem: &rel.sem,
-                        others: others(true),
-                        range: cfg.plot.tip_angle_range,
-                        xlabel: String::new(),
-                        fit: None,
-                        series: Vec::new(),
-                        colour: None,
-                    },
-                ],
-                None,
-                &plots.join("tip_angle.png"),
-            )?;
+            if series_of_photos {
+                line_figure(
+                    &[
+                        LinePanel {
+                            title: format!(
+                                "Tip angle (deg, + = {side})\n{} seedlings",
+                                b.averaged.len()
+                            ),
+                            ylabel: "angle (deg)".into(),
+                            hours: &hours,
+                            mean: &abs.mean,
+                            sem: &abs.sem,
+                            others: others(false),
+                            range: cfg.plot.tip_angle_range,
+                            xlabel: String::new(),
+                            fit: None,
+                            series: Vec::new(),
+                            colour: None,
+                        },
+                        LinePanel {
+                            title: "Change since the first frame (deg)".into(),
+                            ylabel: "angle (deg)".into(),
+                            hours: &hours,
+                            mean: &rel.mean,
+                            sem: &rel.sem,
+                            others: others(true),
+                            range: cfg.plot.tip_angle_range,
+                            xlabel: String::new(),
+                            fit: None,
+                            series: Vec::new(),
+                            colour: None,
+                        },
+                    ],
+                    None,
+                    &plots.join("tip_angle.png"),
+                )?;
+            }
             bj["tip_angle"] = series(abs);
             bj["tip_angle_relative"] = series(rel);
             bj["tip_angle_per_seedling"] = json!(b.seedlings.iter().zip(&numbers).map(|(s, n)| json!({"number": n, "tip_angle": s.tip_angle, "tip_angle_relative": s.tip_angle_relative})).collect::<Vec<_>>());
@@ -715,25 +739,27 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             let dist = b.distance_mm();
             write_map_csv(&raw.join("curvature.csv"), k, &dist, &hours)?;
             write_map_csv(&raw.join("curvature_sem.csv"), ke, &dist, &hours)?;
-            figure(
-                &[Panel {
-                    map: k,
-                    title: format!(
-                        "Curvature (deg / mm, + = {side})\n{} seedlings",
-                        b.averaged.len()
-                    ),
-                    range: cfg.plot.curvature_range,
-                    nticks: 5,
-                    colors: Colors::Diverging,
-                }],
-                &Axes {
-                    length_mm: b.curvature_length_mm,
-                    hours_per_column: hpf,
-                    first_column_hours: 0.0,
-                    mark_column: 0,
-                },
-                &plots.join("curvature.png"),
-            )?;
+            if series_of_photos {
+                figure(
+                    &[Panel {
+                        map: k,
+                        title: format!(
+                            "Curvature (deg / mm, + = {side})\n{} seedlings",
+                            b.averaged.len()
+                        ),
+                        range: cfg.plot.curvature_range,
+                        nticks: 5,
+                        colors: Colors::Diverging,
+                    }],
+                    &Axes {
+                        length_mm: b.curvature_length_mm,
+                        hours_per_column: hpf,
+                        first_column_hours: 0.0,
+                        mark_column: 0,
+                    },
+                    &plots.join("curvature.png"),
+                )?;
+            }
             bj["curvature"] = json!({"distance_mm": dist, "mean": k, "sem": ke});
             // The same map per group, side by side on one colour scale
             if !cfg.groups.0.is_empty() {
@@ -751,31 +777,37 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     write_map_csv(&raw.join(format!("curvature_{n}_sem.csv")), &e, &dist, &hours)?;
                     maps.push((name.clone(), members.len(), m));
                 }
-                let panels: Vec<Panel> = maps
-                    .iter()
-                    .map(|(name, n, m)| Panel {
-                        map: m,
-                        title: format!("{name}: curvature (deg / mm, + = {side})\n{n} seedlings"),
-                        range: cfg.plot.curvature_range,
-                        nticks: 5,
-                        colors: Colors::Diverging,
-                    })
-                    .collect();
-                figure(
-                    &panels,
-                    &Axes {
-                        length_mm: b.curvature_length_mm,
-                        hours_per_column: hpf,
-                        first_column_hours: 0.0,
-                        mark_column: 0,
-                    },
-                    &plots.join("curvature_groups.png"),
-                )?;
+                if series_of_photos {
+                    let panels: Vec<Panel> = maps
+                        .iter()
+                        .map(|(name, n, m)| Panel {
+                            map: m,
+                            title: format!("{name}: curvature (deg / mm, + = {side})\n{n} seedlings"),
+                            range: cfg.plot.curvature_range,
+                            nticks: 5,
+                            colors: Colors::Diverging,
+                        })
+                        .collect();
+                    figure(
+                        &panels,
+                        &Axes {
+                            length_mm: b.curvature_length_mm,
+                            hours_per_column: hpf,
+                            first_column_hours: 0.0,
+                            mark_column: 0,
+                        },
+                        &plots.join("curvature_groups.png"),
+                    )?;
+                }
             }
         }
         res["bending"] = bj;
     }
-    write_fits(cfg, r, &raw, &plots, &mut res)?;
+    if series_of_photos {
+        write_fits(cfg, r, &raw, &plots, &mut res)?;
+    } else {
+        super::single::write_all(cfg, r, &raw, &plots)?;
+    }
     write(&raw.join("results.json"), &serde_json::to_string(&res)?)?;
 
     // Midlines of every seedling and frame [x, y; base to apex; 0.1 pixel]
@@ -947,7 +979,7 @@ fn csv_text(s: &str) -> String {
     }
 }
 
-fn clean(name: &str) -> String {
+pub(super) fn clean(name: &str) -> String {
     let s: String = name
         .trim()
         .chars()

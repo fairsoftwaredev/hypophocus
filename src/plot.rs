@@ -696,6 +696,165 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
     cv.save(path)
 }
 
+/// A named column of single values in a dot figure.
+pub struct Dots {
+    pub name: String,
+    pub colour: Rgb,
+    /// Each value with its label [a seedling's number]
+    pub values: Vec<(String, f64)>,
+    pub mean: f64,
+    pub sem: f64,
+}
+
+/// One dot per value, a column per group, with a line at the mean on a grey
+/// band for +- the standard error [for a single photo: no time].
+pub fn dot_figure(
+    title: &str,
+    ylabel: &str,
+    range: [f64; 2],
+    groups: &[Dots],
+    path: &Path,
+) -> Result<()> {
+    let (ht, top, left) = (480i64, 110i64, 130i64);
+    let fs = 22.0;
+    let n = groups.len().max(1) as i64;
+    let probe = Canvas::new(1, 1)?;
+    // Wide enough for the names, and for the numbers beside the dots
+    let widest = (groups.iter())
+        .map(|g| probe.text_width(&g.name, fs) as i64 + 30)
+        .fold(0, i64::max);
+    let col = (640 / n).max(180).max(widest);
+    let wd = col * n;
+    let mut cv = Canvas::new((left + wd + 60) as usize, (top + ht + 90) as usize)?;
+    let [mut lo, mut hi] = range;
+    if !(hi > lo) {
+        let vals = (groups.iter())
+            .flat_map(|g| g.values.iter().map(|v| v.1).chain([g.mean - g.sem, g.mean + g.sem]))
+            .chain([0.0])
+            .filter(|v| v.is_finite());
+        (lo, hi) = vals.fold((0.0f64, 0.0f64), |(a, b), v| (a.min(v), b.max(v)));
+        if !(hi > lo) {
+            (lo, hi) = (-1.0, 1.0);
+        }
+        let st = nice_step(hi - lo);
+        (lo, hi) = ((lo / st).floor() * st, (hi / st).ceil() * st);
+    }
+    let ys = |v: f64| top as f64 + (hi - v.clamp(lo, hi)) / (hi - lo) * ht as f64;
+    if lo < 0.0 && hi > 0.0 {
+        let y = ys(0.0).round() as i64;
+        cv.rect(left, y, left + wd, y + 1, GREY);
+    }
+    const R: f64 = 7.0;
+    let small = 16.0;
+    for (k, g) in groups.iter().enumerate() {
+        let x = left as f64 + (k as f64 + 0.5) * col as f64;
+        // Dots from low to high; one that would cover another [or its
+        // number] goes beside it
+        let mut v: Vec<&(String, f64)> = g.values.iter().filter(|v| v.1.is_finite()).collect();
+        v.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let step = 2.0 * R + 4.0
+            + (v.iter())
+                .map(|v| probe.text_width(&v.0, small) as f64)
+                .fold(0.0, f64::max);
+        let places = (((col as f64 - 20.0) / step) as i64).max(1);
+        let mut last = vec![f64::INFINITY; places as usize];
+        let mut dots = Vec::new();
+        for (name, value) in v {
+            let y = ys(*value);
+            // From the middle outwards: 0, 1, -1, 2, -2 ...
+            let free = (0..places)
+                .find(|&p| last[p as usize] - y >= 2.0 * R + 3.0)
+                .unwrap_or(places - 1);
+            last[free as usize] = y;
+            let side = if free % 2 == 1 { 1.0 } else { -1.0 };
+            dots.push((x + side * ((free + 1) / 2) as f64 * step, y, name));
+        }
+        // Mean and standard error behind the dots
+        if g.mean.is_finite() {
+            let half = (col as f64 * 0.36).min(110.0);
+            let (a, b) = ((x - half) as i64, (x + half) as i64);
+            let y = |v: f64| ys(v).round() as i64;
+            cv.rect(a, y(g.mean + g.sem), b, y(g.mean - g.sem) + 1, [225, 225, 225]);
+            cv.rect(a, y(g.mean) - 1, b, y(g.mean) + 2, BLACK);
+        }
+        for (dx, y, name) in dots {
+            let mut ring = |r: f64, c: Rgb| cv.line((dx, y), (dx + 0.01, y), 2.0 * r, c);
+            ring(R + 1.5, WHITE);
+            ring(R, g.colour);
+            // The number with a light rim, readable on the mean's line
+            let rim = [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)].map(|o| (o, WHITE));
+            for ((ox, oy), c) in rim.into_iter().chain([((0.0, 0.0), BLACK)]) {
+                cv.text_rgb(
+                    name,
+                    (dx + R + 4.0 + ox) as f32,
+                    (y + oy) as f32,
+                    small,
+                    Align::Start,
+                    Align::Middle,
+                    false,
+                    c,
+                );
+            }
+        }
+        cv.text(
+            &g.name,
+            x as f32,
+            (top + ht + 14) as f32,
+            fs,
+            Align::Middle,
+            Align::Start,
+            false,
+        );
+        cv.text(
+            &format!("n = {}", g.values.iter().filter(|v| v.1.is_finite()).count()),
+            x as f32,
+            (top + ht + 46) as f32,
+            fs,
+            Align::Middle,
+            Align::Start,
+            false,
+        );
+    }
+    cv.frame(left - 2, top - 2, left + wd + 2, top + ht + 2, 2, BLACK);
+    let st = nice_step(hi - lo);
+    let mut v = (lo / st).ceil() * st;
+    while v <= hi + 1e-9 * st {
+        let y = ys(v);
+        cv.rect(left, y as i64 - 1, left + 10, y as i64 + 1, BLACK);
+        cv.text(
+            &label(v),
+            (left - 10) as f32,
+            y as f32,
+            fs,
+            Align::End,
+            Align::Middle,
+            false,
+        );
+        v += st;
+    }
+    cv.text(
+        ylabel,
+        (left - 85) as f32,
+        (top + ht / 2) as f32,
+        fs,
+        Align::Middle,
+        Align::Middle,
+        true,
+    );
+    for (k, line) in title.lines().enumerate() {
+        cv.text(
+            line,
+            (left + wd / 2) as f32,
+            20.0 + 32.0 * k as f32,
+            fs,
+            Align::Middle,
+            Align::Start,
+            false,
+        );
+    }
+    cv.save(path)
+}
+
 /// A photo to draw on: grey pictures placed side by side, lines and
 /// labels on top.
 pub struct Picture {

@@ -36,6 +36,13 @@ fn corrected(d: &Detection, p: [f64; 2], ppm: f64) -> Result<usize, &'static str
     }
 }
 
+/// In how many frames an automatic cut must have been seen to be used: one
+/// in `part` of those the seedling was found in, and at least 3 [or all of
+/// them in an experiment of one or two photos].
+fn enough_seen(t: &Track, part: usize) -> usize {
+    3.min(t.frames.len()).max(t.counted() / part)
+}
+
 /// End every midline of a seedling where its hypocotyl meets the root.
 /// The seed coat stays where it is on the agar, so the junction is the
 /// median of where it was seen; each frame's midline is cut at its point
@@ -58,7 +65,7 @@ pub fn cut_at_junctions(
             .filter(|d| !uncounted(d))
             .filter_map(|d| d.junction.map(|j| d.path[j]))
             .collect();
-        let med = if auto && seen.len() >= 3.max(t.counted() / 4) {
+        let med = if auto && seen.len() >= enough_seen(t, 4) {
             Some([
                 nanmedian(&seen.iter().map(|q| q[0]).collect::<Vec<_>>()),
                 nanmedian(&seen.iter().map(|q| q[1]).collect::<Vec<_>>()),
@@ -140,7 +147,7 @@ pub fn cut_at_cotyledons(
             })
             .collect();
         let all: Vec<f64> = seen.iter().flatten().copied().collect();
-        let enough = auto && all.len() >= 3.max(t.counted() / 3);
+        let enough = auto && all.len() >= enough_seen(t, 3);
         let overall = if enough { nanmedian(&all) } else { f64::NAN };
         let nf = t.frames.len();
         for (f, slot) in t.frames.iter_mut().enumerate() {
