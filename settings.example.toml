@@ -14,7 +14,7 @@
 name = ""                   # shown in the app's list of experiments
 
 [data]
-images = ".."               # folder with the frames, one photo per time point [name order];
+images = ".."               # folder with the frames, one photo per time point [in the order of their names, img_2 before img_10];
                             # "..": this file is in <photo folder>/configuration
 extension = "tif"           # extension of the frames [any letter case]
 output = "../results"       # results folder: raw_data/ [tables], plots/ [figures; fits/],

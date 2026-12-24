@@ -319,7 +319,7 @@ fn smooth_columns(m: &Mat, w: usize) -> Mat {
 }
 
 /// Mean, standard error and count of values, NaN ignored [no values: NaN;
-/// one value: standard error 0].
+/// one value: no standard error, NaN].
 pub(crate) fn mean_sem(v: impl Iterator<Item = f64>) -> (f64, f64, f64) {
     let v: Vec<f64> = v.filter(|x| !x.is_nan()).collect();
     let n = v.len() as f64;
@@ -328,10 +328,34 @@ pub(crate) fn mean_sem(v: impl Iterator<Item = f64>) -> (f64, f64, f64) {
     }
     let u = v.iter().sum::<f64>() / n;
     if v.len() < 2 {
-        return (u, 0.0, n);
+        return (u, f64::NAN, n);
     }
     let ss: f64 = v.iter().map(|x| (x - u).powi(2)).sum();
     (u, (ss / (n - 1.0)).sqrt() / n.sqrt(), n)
+}
+
+/// Largest change of a tip angle from one photo to the next that passes
+/// without a word [degrees; and per hour, where photos are further apart]
+const JUMP: f64 = 30.0;
+
+/// Where a tip angle jumps [an angle per frame, `hours` apart, NaN: none]:
+/// the frames before and after, and the change [degrees]. A change of more
+/// than 30 degrees, and of more than 30 degrees per hour, unless it is
+/// gone again in the next photo.
+pub fn jumps(angle: &[f64], hours: f64) -> Vec<(usize, usize, f64)> {
+    let turn = |a: f64, b: f64| (b - a + 180.0).rem_euclid(360.0) - 180.0;
+    let at: Vec<usize> = (0..angle.len()).filter(|&f| angle[f].is_finite()).collect();
+    let step = |k: usize| turn(angle[at[k]], angle[at[k + 1]]);
+    (0..at.len().saturating_sub(1))
+        .filter(|&k| {
+            let d = step(k);
+            let back = |o: usize| d * step(o) < 0.0 && (d + step(o)).abs() < 0.5 * d.abs();
+            let peak = (k > 0 && back(k - 1)) || (k + 2 < at.len() && back(k + 1));
+            let long = (at[k + 1] - at[k]) as f64 * hours;
+            d.abs() > JUMP && (peak || d.abs() > JUMP * long)
+        })
+        .map(|k| (at[k], at[k + 1], step(k)))
+        .collect()
 }
 
 /// One seedling: a value per frame, NaN where a frame has no midline or one
@@ -527,6 +551,30 @@ mod tests {
     }
 
     #[test]
+    fn jumps_between_photos() {
+        let n = f64::NAN;
+        // Bending up to 30 degrees an hour is no jump
+        assert!(jumps(&[0.0, 25.0, 50.0, 80.0], 1.0).is_empty());
+        assert!(jumps(&[0.0, 45.0, 90.0], 2.0).is_empty(), "photos further apart");
+        assert!(jumps(&[], 1.0).is_empty() && jumps(&[n, 5.0, n], 1.0).is_empty());
+        // A step; also over a gap, when it is too much for the time
+        assert_eq!(jumps(&[10.0, 12.0, 60.0, 61.0], 1.0), [(1, 2, 48.0)]);
+        assert_eq!(jumps(&[10.0, n, 90.0, 91.0], 1.0), [(0, 2, 80.0)]);
+        assert!(jumps(&[10.0, n, 60.0, 61.0], 1.0).is_empty());
+        // One photo off: whatever the time between
+        assert_eq!(jumps(&[0.0, 40.0, 1.0], 5.0), [(0, 1, 40.0), (1, 2, -39.0)]);
+        // The short way round
+        assert!(jumps(&[175.0, -175.0], 1.0).is_empty());
+    }
+
+    #[test]
+    fn one_value_has_no_standard_error() {
+        let (m, e, n) = mean_sem([3.0, f64::NAN].into_iter());
+        assert!(m == 3.0 && e.is_nan() && n == 1.0);
+        assert_eq!(mean_sem([3.0, 5.0].into_iter()), (4.0, 1.0, 2.0));
+    }
+
+    #[test]
     fn straight_and_leaning() {
         let p = right_positive();
         let up = line([100.0, 900.0], [100.0, 300.0], 50);
@@ -615,7 +663,7 @@ mod tests {
         let ta = b.tip_angle.as_ref().unwrap();
         assert_eq!(ta.n, vec![2.0, 2.0, 1.0]);
         assert!((ta.mean[1] - s0.tip_angle[1] / 2.0).abs() < 1e-9);
-        assert_eq!(ta.sem[2], 0.0);
+        assert!(ta.sem[2].is_nan(), "one seedling only");
         let c = b.curvature.as_ref().unwrap();
         assert_eq!((c.rows, c.cols), (p.points, 3));
         assert!((b.curvature_length_mm - 600.0 / PPM).abs() < 1e-9);

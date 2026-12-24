@@ -235,6 +235,14 @@ pub fn resolve(f: &Fields, max: Option<usize>) -> (Picked, Vec<Notice>) {
             );
             continue;
         }
+        if let Some((other, _)) =
+            groups.iter().find(|(n, _)| hypophocus::plate::same_files(n, &name))
+        {
+            note(
+                Level::Block,
+                format!("{label}: its result files would have the same names as those of '{other}'. Rename one of them."),
+            );
+        }
         // A seedling belongs to one group only
         for (other, w) in &groups {
             let both: Vec<usize> = v.iter().copied().filter(|n| w.contains(n)).collect();

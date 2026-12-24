@@ -211,7 +211,9 @@ or type the path in Terminal].
    - A number typed twice is counted once.
    - A seedling can be in one group only, and a seedling in a group can't
      also be left out: either is not saved, and the analysis waits until
-     it is fixed. So does a number with no seedling.
+     it is fixed. So does a number with no seedling, and a group whose
+     result files would have the same names as another's [e.g. `WT 1` and
+     `WT/1`, or names that differ only in capitals].
    - In the photo each group has the colour of its curves in the graphs;
      red: analysed, in no group; grey: left out.
    - The coloured square before a group's name picks its colour: one of
@@ -221,6 +223,18 @@ or type the path in Terminal].
      and used in the photo, the graphs and the timelapse alike.
    - Tab goes through the sidebar from top to bottom, *Re-run analysis*
      and *Show results* last.
+6. **Worth a look** [in the sidebar after a run, if there is anything; also
+   in the log and as `to_check` in `raw_data/results.json`]: seedlings
+   that may be missing because their line is too faint, with their place in
+   the photo, and seedlings whose tip angle jumps from one photo to the
+   next, usually because of a wrong line or top cut. Nothing is changed or
+   left out because of it.
+
+The photos are taken in the order of their names, with numbers by value:
+`img_2` comes before `img_10`. Hidden files [names that begin with a dot,
+e.g. the `._` files a Mac leaves on USB sticks] are skipped. Photos that
+span less than `growth.window_hours` have their bending analysed, but no
+growth.
 
 ## Running from the command line
 
@@ -505,13 +519,19 @@ and dot as decimal separator.
 
 Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 `plots/` [with `fits/`] and `timelapse/` are in the results folder
-[`data.output`].
+[`data.output`]. A run replaces the results of the last one and deletes
+what that one wrote and it did not write again, e.g. the files of a group
+renamed since. Your own files in the folder stay, and so do results you
+have changed.
+
+The standard error [sem] needs at least two seedlings: for one it is
+`NaN`, in the tables and as no band in the figures.
 
 | file | content |
 |---|---|
 | `plots/overview.png` | first and last frame, numbered midlines [in the colours of the groups] and cut points |
 | `plots/previews/` | every frame with its midlines [`previews = true`] |
-| `raw_data/seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth, frames found by the guided search |
+| `raw_data/seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth, frames found by the guided search, where its tip angle jumps [by more than 30 degrees from one photo to the next, and per hour, or in one photo only]: usually a line or a top cut to check |
 | `raw_data/lengths.csv` | midline length [mm] per seedling and frame |
 | `raw_data/velocity.csv`, `raw_data/regr.csv`, `plots/growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
 | `raw_data/regr_map.csv`, `plots/regr_map.png` | mean REGR over time and distance |
@@ -523,7 +543,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `raw_data/fits.csv` | the fitted parameters of each analysed seedling |
 | `raw_data/velocity_fit.csv`, `raw_data/regr_fit.csv`, `raw_data/tip_angle_fit.csv` | the fitted curves of each seedling and group |
 | `plots/fits/seedling_<n>.png` | each seedling's velocity and tip angle with its fits |
-| `raw_data/groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits |
+| `raw_data/groups.csv` | per group: the fit of its mean curve, and the mean and sem of its seedlings' fits; `seedlings_n`: seedlings in the group, `growth_n` and `bending_n`: how many of them are behind these numbers |
 | `raw_data/groups_velocity.csv`, `raw_data/groups_regr.csv`, `raw_data/groups_tip_angle.csv` | per group: mean, sem, n and fit |
 | `plots/group_<name>.png` | per group: velocity, REGR and tip angle with the fits |
 | `plots/groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, each group in its colour [`[group_colours]`] |

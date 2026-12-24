@@ -150,7 +150,8 @@ impl Groups {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlateData {
-    /// Folder with the frames [one photo per time point, in name order]
+    /// Folder with the frames [one photo per time point, in the order of
+    /// their names, numbers by value]
     pub images: PathBuf,
     /// Extension of the frames [any letter case]
     pub extension: String,
@@ -418,6 +419,13 @@ impl PlateConfig {
                 }
             }
         }
+        for (k, (name, _)) in cfg.groups.0.iter().enumerate() {
+            for (other, _) in &cfg.groups.0[..k] {
+                if same_files(name, other) {
+                    bail!("groups: the result files of '{other}' and '{name}' would have the same names: rename one of them");
+                }
+            }
+        }
         for (name, c) in &cfg.group_colours {
             if !cfg.groups.0.iter().any(|(k, _)| k == name) {
                 bail!("group_colours: there is no group '{name}' in [groups]");
@@ -430,19 +438,64 @@ impl PlateConfig {
     }
 }
 
-/// Frames in the folder, in name order.
+/// Whether results of two groups would go into the same files: names that
+/// differ only in capitals [the same file on a Mac and on Windows] or in
+/// characters replaced by `_`, or one is the other's `_sem`.
+pub fn same_files(a: &str, b: &str) -> bool {
+    let (a, b) = (output::clean(a).to_lowercase(), output::clean(b).to_lowercase());
+    a == b || a == format!("{b}_sem") || b == format!("{a}_sem")
+}
+
+/// Order of two photo names: text by letter, numbers in it by value, so
+/// that img_2 comes before img_10.
+fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    // The number a text starts with, without leading zeros, and the rest
+    fn number(s: &str) -> Option<(&str, &str)> {
+        let n = s.bytes().take_while(u8::is_ascii_digit).count();
+        (n > 0).then(|| (s[..n].trim_start_matches('0'), &s[n..]))
+    }
+    let (mut x, mut y) = (a, b);
+    loop {
+        let order = match (number(x), number(y)) {
+            (Some((m, x1)), Some((n, y1))) => {
+                (x, y) = (x1, y1);
+                m.len().cmp(&n.len()).then(m.cmp(n))
+            }
+            _ => {
+                let (mut cx, mut cy) = (x.chars(), y.chars());
+                let (c, d) = (cx.next(), cy.next());
+                (x, y) = (cx.as_str(), cy.as_str());
+                if c.is_none() && d.is_none() {
+                    // The same but for leading zeros
+                    return a.cmp(b);
+                }
+                c.cmp(&d)
+            }
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
+}
+
+/// Frames in the folder, in the order of their names [name_order]. Hidden
+/// files [a Mac puts `._photo.tif` beside photo.tif on USB sticks and
+/// network drives] are no photos.
 pub fn list_frames(dir: &Path, ext: &str) -> Result<Vec<PathBuf>> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .with_context(|| format!("could not open the image folder {}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
+            let hidden = |n: &std::ffi::OsStr| n.to_string_lossy().starts_with('.');
             p.is_file()
+                && !p.file_name().is_some_and(hidden)
                 && p.extension()
                     .and_then(|x| x.to_str())
                     .is_some_and(|x| x.eq_ignore_ascii_case(ext.trim_start_matches('.')))
         })
         .collect();
-    v.sort();
+    let name = |p: &PathBuf| p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    v.sort_by(|a, b| name_order(&name(a), &name(b)).then(a.cmp(b)));
     if v.is_empty() {
         bail!("no .{ext} frames in {}", dir.display());
     }
@@ -510,6 +563,9 @@ pub struct PlateResult {
     /// Suggested lines left out of the analysis [open or ignored, see
     /// guided.rs], in seedling and frame order
     pub suggestions: Vec<Suggested>,
+    /// What the user should look at: seedlings that may be missing, tip
+    /// angles that jump
+    pub notes: Vec<String>,
     /// The corrections by hand it was made with
     pub corrections: cuts::Corrections,
 }
@@ -766,6 +822,15 @@ pub fn run_again(
     let frames = list_frames(&cfg.data.images, &cfg.data.extension)?;
     let nf = frames.len();
     log(format!("{nf} frames in {}", cfg.data.images.display()));
+    let mut notes: Vec<String> = Vec::new();
+    let named = |f: usize| cuts::image_name(&frames[f].to_string_lossy());
+    if let Some(f) = (1..nf).find(|&f| frames[f] < frames[f - 1]) {
+        log(format!(
+            "  in the order of the numbers in their names: {} before {}",
+            named(f - 1),
+            named(f)
+        ));
+    }
     let p = &cfg.detection;
 
     // 1. Detection, a few frames at a time [memory]
@@ -819,7 +884,28 @@ pub fn run_again(
         .collect();
 
     // 2. Tracking and numbers
-    let mut tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
+    let (max_shift, min_frames) = (cfg.tracking.max_shift_px, cfg.tracking.min_frames);
+    let mut tracks = track::track(dets.clone(), max_shift, min_frames);
+    // Lines like seedlings that were not kept
+    for t in track::left_out(&dets, &tracks, max_shift, min_frames) {
+        let lines: Vec<&detect::Detection> = t.frames.iter().flatten().collect();
+        let why = |w: &str| lines.iter().filter(|d| d.reject.contains(w)).count();
+        let (faint, flat) = (why("contrast"), why("horizontal"));
+        let mut reasons = Vec::new();
+        if faint > 0 {
+            reasons.push(format!("too faint in {faint} of them [detection.min_contrast]"));
+        }
+        if flat > 0 {
+            reasons.push(format!("wider than tall in {flat} of them"));
+        }
+        let [y, x] = t.apex();
+        notes.push(format!(
+            "Maybe a seedling that is missing: a line with its top at x {x:.0}, y {y:.0}, seen in {} of {nf} photos, but {}",
+            lines.len(),
+            reasons.join(" and ")
+        ));
+    }
+    drop(dets);
     // Gaps: the seedling looked for again along its line in the
     // neighbouring photo
     if cfg.tracking.guided_search {
@@ -1370,10 +1456,13 @@ pub fn run_again(
     let growth: Vec<Option<regr::SeedlingGrowth>> = if nf == 1 {
         log("One photo: its bending is analysed; growth and curves over time need more photos".into());
         vec![None; tracks.len()]
+    } else if cfg.growth.regr && window >= nf {
+        log(format!(
+            "No growth: it is measured between photos {} hours apart [growth.window_hours], and these {nf} photos span less; their bending is analysed",
+            crate::plot::label(cfg.growth.window_hours)
+        ));
+        vec![None; tracks.len()]
     } else if cfg.growth.regr {
-        if window >= nf {
-            bail!("growth.window_hours spans all {nf} frames: use a shorter window");
-        }
         profiles
             .par_iter()
             .map(|pr| Some(regr::growth(pr, &s, window, cfg.data.hours_per_frame, ppm)))
@@ -1450,6 +1539,36 @@ pub fn run_again(
         None
     };
 
+    if let Some(b) = &bending {
+        for (i, t) in tracks.iter().enumerate().filter(|(i, _)| uses[*i].bending()) {
+            let a = &b.seedlings[i].tip_angle;
+            let jumps = crate::bending::jumps(a, cfg.data.hours_per_frame);
+            let Some(&(f, g, d)) = jumps.iter().max_by(|x, y| x.2.abs().total_cmp(&y.2.abs()))
+            else {
+                continue;
+            };
+            let more = match jumps.len() {
+                1 => String::new(),
+                n => format!(", and jumps {} more time{}", n - 1, if n == 2 { "" } else { "s" }),
+            };
+            notes.push(format!(
+                "Seedling {}: the tip angle jumps by {:.0} degrees from {} to {} [{:.0} to {:.0}]{more}. Check its line and its top cut there",
+                t.number,
+                d.abs(),
+                named(f),
+                named(g),
+                a[f],
+                a[g]
+            ));
+        }
+    }
+    if !notes.is_empty() {
+        log(format!("{} thing(s) to check:", notes.len()));
+        for n in &notes {
+            log(format!("  {n}"));
+        }
+    }
+
     // 7. Fitted curves: each analysed seedling, and each group [its mean
     //    curve]
     let fits = fit_all(cfg, &tracks, &uses, &growth, bending.as_ref(), &s, nf);
@@ -1471,6 +1590,7 @@ pub fn run_again(
 
     photos.leave(memory);
     Ok(PlateResult {
+        notes,
         corrections: corr,
         fits,
         frames,
@@ -1508,6 +1628,40 @@ fn unknown_keys(user: &toml::Table, known: &toml::Table, pre: &str, out: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photos_by_the_numbers_in_their_names() {
+        let sorted = |v: &[&str]| {
+            let mut w = v.to_vec();
+            w.sort_by(|a, b| name_order(a, b));
+            assert_eq!(w, v);
+            w.reverse();
+            w.sort_by(|a, b| name_order(a, b));
+            assert_eq!(w, v);
+        };
+        sorted(&["img_1", "img_2", "img_10", "img_11", "img_100"]);
+        sorted(&["DSC_0056", "DSC_0057", "DSC_0099", "DSC_0100"]);
+        sorted(&["2024-5-1 9.30", "2024-5-1 10", "2024-5-1 10.30", "2024-5-12 1"]);
+        sorted(&["", "a", "a1b2", "a1b10", "a01c", "b"]);
+        // Too large for any number type
+        sorted(&["99999999999999999999998", "99999999999999999999999"]);
+        // By leading zeros only when nothing else differs
+        sorted(&["a01", "a1", "a1b"]);
+        assert!(name_order("p7", "p7").is_eq());
+    }
+
+    #[test]
+    fn groups_need_files_of_their_own() {
+        let groups = |a: &str, b: &str| {
+            PlateConfig::parse(&format!("[groups]\n\"{a}\" = [1]\n\"{b}\" = [2]\n"))
+        };
+        assert!(groups("WT", "phot1").is_ok());
+        assert!(groups("WT", "WT 1").is_ok());
+        for (a, b) in [("WT/1", "WT 1"), ("phot1", "PHOT1"), ("WT", "wt_sem"), ("Ä", "ä")] {
+            let e = groups(a, b).unwrap_err().to_string();
+            assert!(e.contains("same names"), "{a} {b}: {e}");
+        }
+    }
 
     #[test]
     fn template_gives_the_defaults() {

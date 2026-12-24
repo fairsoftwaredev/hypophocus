@@ -360,11 +360,64 @@ pub fn assign(cost: &[Vec<f64>], max_shift: f64) -> Vec<Option<usize>> {
 }
 
 /// Link the kept detections of all frames into numbered tracks.
-pub fn track(frames: Vec<Vec<Detection>>, max_shift: f64, min_frames: f64) -> Vec<Track> {
+pub fn track(mut frames: Vec<Vec<Detection>>, max_shift: f64, min_frames: f64) -> Vec<Track> {
+    let need = needed(frames.len(), min_frames);
+    for dets in &mut frames {
+        dets.retain(|d| d.reject.is_empty());
+    }
+    let mut tracks = link(frames, max_shift);
+    tracks.retain(|t| t.found() >= need);
+    number(&mut tracks);
+    tracks
+}
+
+/// In how many of `nf` frames a seedling must be found.
+fn needed(nf: usize, min_frames: f64) -> usize {
+    (min_frames * nf as f64).ceil().max(1.0) as usize
+}
+
+/// Lines that look like seedlings and are none of `tracks`: seen in enough
+/// frames, at least half as long as a typical seedling, but in too many of
+/// them too faint [`min_contrast`] or wider than tall. To be told about:
+/// they may be seedlings.
+pub fn left_out(
+    frames: &[Vec<Detection>],
+    tracks: &[Track],
+    max_shift: f64,
+    min_frames: f64,
+) -> Vec<Track> {
+    let maybe = |d: &&Detection| {
+        d.reject.is_empty() || d.reject.split(',').all(|w| w == "contrast" || w == "horizontal")
+    };
+    let maybe: Vec<Vec<Detection>> = frames
+        .iter()
+        .map(|dets| dets.iter().filter(maybe).cloned().collect())
+        .collect();
+    let length = |t: &Track| {
+        nanmedian(&t.frames.iter().flatten().map(|d| d.length).collect::<Vec<_>>())
+    };
+    let typical = nanmedian(&tracks.iter().map(length).collect::<Vec<_>>());
+    let need = needed(frames.len(), min_frames);
+    let mut out = link(maybe, max_shift);
+    out.retain(|t| {
+        // A seedling's own line in at least one frame: not another one
+        let known = tracks.iter().any(|o| {
+            (t.frames.iter().zip(&o.frames)).any(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => path_distance(&a.path, &b.path) < max_shift,
+                _ => false,
+            })
+        });
+        t.found() >= need && !known && !(length(t) < 0.5 * typical)
+    });
+    number(&mut out);
+    out
+}
+
+/// The detections of each frame joined to tracks.
+fn link(frames: Vec<Vec<Detection>>, max_shift: f64) -> Vec<Track> {
     let nf = frames.len();
     let mut tracks: Vec<Track> = Vec::new();
     for (f, dets) in frames.into_iter().enumerate() {
-        let dets: Vec<Detection> = dets.into_iter().filter(|d| d.reject.is_empty()).collect();
         let mut used = vec![false; dets.len()];
         if !tracks.is_empty() && !dets.is_empty() {
             let cost: Vec<Vec<f64>> = tracks
@@ -402,9 +455,6 @@ pub fn track(frames: Vec<Vec<Detection>>, max_shift: f64, min_frames: f64) -> Ve
             }
         }
     }
-    let need = (min_frames * nf as f64).ceil().max(1.0) as usize;
-    tracks.retain(|t| t.found() >= need);
-    number(&mut tracks);
     tracks
 }
 

@@ -368,7 +368,8 @@ pub fn growth(
     g
 }
 
-/// Mean and standard error over rows [NaN ignored]; also the count.
+/// Mean and standard error over rows [NaN ignored]; also the count. One
+/// value has no standard error: NaN.
 pub fn mean_sem(rows: &[&[f64]]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let m = rows.first().map_or(0, |r| r.len());
     let mut mean = vec![f64::NAN; m];
@@ -388,7 +389,7 @@ pub fn mean_sem(rows: &[&[f64]]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
             sem[j] = if n > 1.0 {
                 (x.iter().map(|v| (v - mu).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() / n.sqrt()
             } else {
-                0.0
+                f64::NAN
             };
         }
     }

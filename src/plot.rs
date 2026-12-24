@@ -523,10 +523,12 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
         let [mut lo, mut hi] = p.range;
         if !(hi > lo) {
             let mut vals: Vec<f64> = p.others.iter().flat_map(|o| o.iter().copied()).collect();
-            vals.extend(p.mean.iter().zip(p.sem).flat_map(|(m, e)| [m - e, m + e]));
+            // [a single seedling has no standard error]
+            let spread = |(m, e): (&f64, &f64)| [*m, m - e, m + e];
+            vals.extend(p.mean.iter().zip(p.sem).flat_map(spread));
             vals.extend(p.fit.unwrap_or(&[]).iter().copied());
             for sr in &p.series {
-                vals.extend(sr.mean.iter().zip(sr.sem).flat_map(|(m, e)| [m - e, m + e]));
+                vals.extend(sr.mean.iter().zip(sr.sem).flat_map(spread));
             }
             vals.push(0.0);
             lo = vals
@@ -703,6 +705,7 @@ pub struct Dots {
     /// Each value with its label [a seedling's number]
     pub values: Vec<(String, f64)>,
     pub mean: f64,
+    /// NaN: none [a single value]
     pub sem: f64,
 }
 
@@ -774,7 +777,10 @@ pub fn dot_figure(
             let half = (col as f64 * 0.36).min(110.0);
             let (a, b) = ((x - half) as i64, (x + half) as i64);
             let y = |v: f64| ys(v).round() as i64;
-            cv.rect(a, y(g.mean + g.sem), b, y(g.mean - g.sem) + 1, [225, 225, 225]);
+            // [a single seedling has none]
+            if g.sem.is_finite() {
+                cv.rect(a, y(g.mean + g.sem), b, y(g.mean - g.sem) + 1, [225, 225, 225]);
+            }
             cv.rect(a, y(g.mean) - 1, b, y(g.mean) + 2, BLACK);
         }
         for (dx, y, name) in dots {

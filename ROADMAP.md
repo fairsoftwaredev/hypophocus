@@ -183,10 +183,12 @@ Open for the re-tracing:
     the photo's name, corrections made during a run, lines after photos
     were added or removed, a second run on the same files, *Delete every
     correction?* moving to another experiment, a crashed run].
-  - Next: no silent surprises [photo order, colliding group names, old
-    result files, SEM of one seedling, clear lines rejected, sudden tip
-    angle jumps, 2 to 4 photos, hidden Mac files].
-  - Then run the tests on GitHub automatically.
+  - Done: no silent surprises [photos in the order of the numbers in
+    their names, colliding group names refused, old result files deleted,
+    no SEM for one seedling, lines left out as too faint and sudden tip
+    angle jumps listed under *Worth a look*, 2 to 4 photos, hidden Mac
+    files skipped].
+  - Next: run the tests on GitHub automatically.
   - Last, for Sarah to compare before and after, as numbers change: one
     short line ends every curvature map; growth too low while a stem
     bends; short bent stems dropped as horizontal; other camera scales;

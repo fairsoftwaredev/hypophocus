@@ -324,3 +324,36 @@ fn another_experiment_opened_during_a_run() {
     std::fs::remove_dir_all(&root).unwrap();
     std::fs::remove_dir_all(&root2).unwrap();
 }
+
+/// What the last run found worth a look is shown, also when the
+/// experiment is opened again; groups that would share files block the run.
+#[test]
+fn worth_a_look_and_groups_sharing_files() {
+    let (root, photos) = folder("look", &["p1", "p2"]);
+    let toml = create(&root, "Look", &photos);
+    let conf = photos.join("configuration");
+    std::fs::write(conf.join("cuts.json"), r#"{"images":["p1","p2"],"seedlings":[]}"#).unwrap();
+    let raw = photos.join("results").join("raw_data");
+    std::fs::create_dir_all(&raw).unwrap();
+    let results = r#"{"to_check":["Seedling 3: the tip angle jumps"]}"#;
+    std::fs::write(raw.join("results.json"), results).unwrap();
+    let mut h = window(&root, &toml);
+    h.step();
+    assert!(h.query_by_label("Seedling 3: the tip angle jumps").is_none(), "folded");
+    h.get_by_label("Worth a look: 1").click();
+    h.run_steps(20);
+    h.get_by_label("Seedling 3: the tip angle jumps");
+
+    let e = exp(&mut h);
+    for (name, numbers) in [("phot1", "1"), ("PHOT1", "2")] {
+        e.fields.add_group();
+        let g = e.fields.groups.last_mut().unwrap();
+        (g.name, g.numbers) = (name.into(), numbers.into());
+    }
+    e.save_picked();
+    assert!(e.picked.groups.is_empty(), "not saved");
+    h.step();
+    h.get_by_label_contains("would have the same names as those of 'phot1'");
+    h.get_by_label("Fix the seedlings and groups first [see above].");
+    std::fs::remove_dir_all(&root).unwrap();
+}

@@ -366,18 +366,6 @@ fn with_scale((w, h, px): Rgb, range: [f64; 2]) -> Result<Rgb> {
 }
 
 /// File name part of a group name: letters, digits, '-' and '_'.
-fn file_part(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
 pub fn write(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
     if !r.clips.iter().any(|c| c.is_some()) {
         return Ok(());
@@ -519,7 +507,7 @@ fn write_kind(cfg: &PlateConfig, r: &PlateResult, td: &Path, kind: Kind) -> Resu
             })
             .collect::<Result<Vec<_>>>()?;
         save_gif(
-            &td.join(format!("group_{}.gif", file_part(name))),
+            &td.join(format!("group_{}.gif", super::output::clean(name))),
             &frames,
             Some(gc),
             kind,
@@ -564,7 +552,7 @@ mod tests {
         );
         assert_eq!((w, h), (2, 1));
         assert_eq!(px[0], [150, 0, 0]);
-        assert_eq!(file_part("Col 0/a"), "Col_0_a");
+        assert_eq!(super::super::output::clean("Col 0/a"), "Col_0_a");
     }
 
     #[test]

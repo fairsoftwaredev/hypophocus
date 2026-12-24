@@ -253,6 +253,7 @@ fn photo_extension(dir: &Path) -> Option<String> {
     let rd = std::fs::read_dir(dir).ok()?;
     let mut exts: Vec<String> = rd
         .filter_map(|x| x.ok())
+        .filter(|x| !x.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|x| {
             x.path()
                 .extension()

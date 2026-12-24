@@ -385,9 +385,94 @@ fn write_profile_csv(
     write(path, &s)
 }
 
-/// Write every file; returns the results folder.
+/// Folder in the results folder the files of a run are written to first.
+const UNFINISHED: &str = ".unfinished";
+
+/// Write every file; returns the results folder. The results replace those
+/// of the last run only once all are written; what that run wrote and this
+/// one did not [e.g. of a group renamed since] is deleted.
 pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     let dir = cfg.result_dir();
+    let new = dir.join(UNFINISHED);
+    if new.exists() {
+        // Left by a run that was stopped
+        std::fs::remove_dir_all(&new)
+            .with_context(|| format!("could not delete {}", new.display()))?;
+    }
+    let done = write_results(cfg, r, &new).and_then(|()| replace_results(&dir, &new));
+    let _ = std::fs::remove_dir_all(&new);
+    done?;
+    write_midlines(cfg, r)?;
+    write_cuts(r, &cfg.config_dir())?;
+    Ok(dir)
+}
+
+/// Every file below `dir` [its path from there, with `/`] and its size.
+fn files_in(dir: &Path) -> Result<std::collections::BTreeMap<String, u64>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut folders = vec![String::new()];
+    while let Some(at) = folders.pop() {
+        let here = dir.join(&at);
+        let list = std::fs::read_dir(&here)
+            .with_context(|| format!("could not open the folder {}", here.display()))?;
+        for x in list {
+            let x = x?;
+            let name = format!("{at}{}", x.file_name().to_string_lossy());
+            let meta = x.metadata()?;
+            if meta.is_dir() {
+                folders.push(name + "/");
+            } else {
+                out.insert(name, meta.len());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Move the results in `new` into the results folder `dir`, and delete
+/// what the last run wrote there and this one did not. Only files that run
+/// listed [`files` in results.json], of the size it wrote them: nothing of
+/// the user's, and nothing changed since.
+fn replace_results(dir: &Path, new: &Path) -> Result<()> {
+    let list = dir.join("raw_data").join("results.json");
+    let before: std::collections::BTreeMap<String, u64> = std::fs::read(&list)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| serde_json::from_value(v.get("files")?.clone()).ok())
+        .unwrap_or_default();
+    let now = files_in(new)?;
+    // Letters of another case may be the same file
+    let kept: std::collections::HashSet<String> = now.keys().map(|k| k.to_lowercase()).collect();
+    for name in now.keys() {
+        let to = dir.join(name);
+        if let Some(d) = to.parent() {
+            std::fs::create_dir_all(d)
+                .with_context(|| format!("could not make the folder {}", d.display()))?;
+        }
+        std::fs::rename(new.join(name), &to)
+            .with_context(|| format!("could not write {} [open in another program?]", to.display()))?;
+    }
+    for (name, size) in &before {
+        let inside = Path::new(name)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        let old = dir.join(name);
+        let same = std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_file() && m.len() == *size);
+        if !inside || !same || kept.contains(&name.to_lowercase()) {
+            continue;
+        }
+        if std::fs::remove_file(&old).is_ok() {
+            // Its folder too, once empty [else this does nothing]
+            if let Some(d) = old.parent().filter(|d| *d != dir) {
+                let _ = std::fs::remove_dir(d);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The results folder's files, into `dir`.
+fn write_results(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> {
     let (raw, plots) = (dir.join("raw_data"), dir.join("plots"));
     for d in [&raw, &plots, &cfg.config_dir()] {
         std::fs::create_dir_all(d)
@@ -405,14 +490,22 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         .collect();
 
     write_previews(cfg, r, &plots)?;
-    super::timelapse::write(cfg, r, &dir)?;
+    super::timelapse::write(cfg, r, dir)?;
 
     // Seedlings and lengths
     let mut s = String::from(
-        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last,window_hours,frames_guided\n",
+        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last,window_hours,frames_guided,tip_angle_jumps\n",
     );
     let mut seeds = Vec::new();
-    for ((t, u), g) in r.tracks.iter().zip(&r.uses).zip(&r.growth) {
+    for (i, ((t, u), g)) in r.tracks.iter().zip(&r.uses).zip(&r.growth).enumerate() {
+        // Where its tip angle jumps, e.g. "46 deg from hour 12 to 13"
+        let jumps: Vec<String> = (r.bending.iter().filter(|_| u.bending()))
+            .flat_map(|b| crate::bending::jumps(&b.seedlings[i].tip_angle, hpf))
+            .map(|(f, g, d)| {
+                let h = |f: usize| crate::plot::label(f as f64 * hpf);
+                format!("{:.0} deg from hour {} to {}", d.abs(), h(f), h(g))
+            })
+            .collect();
         // Time between the frames compared for its growth [hours]
         let win = g.as_ref().map(|g| g.window as f64 * hpf);
         let first = t.frames.iter().flatten().next().unwrap();
@@ -425,7 +518,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         };
         writeln!(
             s,
-            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1},{},{}",
+            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1},{},{},{}",
             t.number,
             cfg.groups.of(t.number).map(clean).unwrap_or_default(),
             use_s,
@@ -436,12 +529,13 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             last.path[0][1],
             last.path[0][0],
             win.map(|w| format!("{w}")).unwrap_or_default(),
-            guided
+            guided,
+            jumps.join("; ")
         )
         .unwrap();
         seeds.push(json!({
             "number": t.number, "group": cfg.groups.of(t.number), "use": use_s, "reason": why, "frames_found": t.found(),
-            "frames_guided": guided, "window_hours": win,
+            "frames_guided": guided, "window_hours": win, "tip_angle_jumps": jumps,
         }));
     }
     write(&raw.join("seedlings.csv"), &s)?;
@@ -467,6 +561,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         "settings": cfg,
         "frames": r.frames.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>(),
         "hours": hours,
+        "to_check": r.notes,
         "detections_per_frame": r.counts.iter().map(|c| json!({"found": c.0, "kept": c.1})).collect::<Vec<_>>(),
         "seedlings": seeds,
         "used": used.iter().map(|&i| numbers[i]).collect::<Vec<_>>(),
@@ -808,8 +903,13 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     } else {
         super::single::write_all(cfg, r, &raw, &plots)?;
     }
-    write(&raw.join("results.json"), &serde_json::to_string(&res)?)?;
+    // What to delete when a later run does not write it again
+    res["files"] = json!(files_in(dir)?);
+    write(&raw.join("results.json"), &serde_json::to_string(&res)?)
+}
 
+/// `midlines.json`, beside the settings.
+fn write_midlines(cfg: &PlateConfig, r: &PlateResult) -> Result<()> {
     // Midlines of every seedling and frame [x, y; base to apex; 0.1 pixel]
     let r1 = |v: f64| (v * 10.0).round() / 10.0;
     let mids: Vec<Value> = r
@@ -830,12 +930,10 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         &cfg.config_dir().join("midlines.json"),
         &serde_json::to_string(&json!({
             "params": cfg.bending,
-            "pix_per_mm": ppm,
+            "pix_per_mm": cfg.detection.pix_per_mm,
             "seedlings": mids,
         }))?,
-    )?;
-    write_cuts(r, &cfg.config_dir())?;
-    Ok(dir)
+    )
 }
 
 /// Every cut point of every seedling and frame [super::cuts]: where it was
@@ -1242,7 +1340,7 @@ fn write_fits(
         res["fits"] = json!({"seedlings": js});
         return Ok(());
     }
-    let mut s = format!("group,kind,seedlings_n,seedlings,{GROWTH_COLS},{BENDING_COLS}\n");
+    let mut s = format!("group,kind,seedlings_n,seedlings,{GROWTH_COLS},{BENDING_COLS},growth_n,bending_n\n");
     let mut jg = Vec::new();
     let mut cv = String::from("distance_mm");
     let mut cr = String::from("distance_mm");
@@ -1272,19 +1370,24 @@ fn write_fits(
         let (gm, ge) = col_mean_sem(&rows_g);
         let (bm, be) = col_mean_sem(&rows_b);
         let (pg, pb) = (gs(&g.growth), bs(&g.bending));
-        for (kind, gv, bv) in [
+        // How many of the seedlings are behind each row's numbers
+        let count = |of: &dyn Fn(usize) -> bool| g.members.iter().filter(|&&i| of(i)).count();
+        let curves = (count(&|i| vel(i).is_some()), count(&|i| ang(i).is_some()));
+        let fits = (rows_g.len(), rows_b.len());
+        for (kind, gv, bv, n) in [
             (
                 "fit of the mean curve",
                 growth_vals(pg.as_ref()),
                 bending_vals(pb.as_ref()),
+                curves,
             ),
-            ("mean of the seedling fits", gm, bm),
-            ("sem of the seedling fits", ge, be),
+            ("mean of the seedling fits", gm, bm, fits),
+            ("sem of the seedling fits", ge, be, fits),
         ] {
             write!(s, "{name},{kind},{},{}", g.members.len(), list.join(" ")).unwrap();
             push_vals(&mut s, &gv);
             push_vals(&mut s, &bv);
-            s.push('\n');
+            writeln!(s, ",{},{}", n.0, n.1).unwrap();
         }
         jg.push(json!({"name": g.name, "seedlings": g.members.iter().map(|&i| num(i)).collect::<Vec<_>>(),
             "growth": pg, "bending": pb, "growth_params": g.growth.as_ref().map(|x| x.params),

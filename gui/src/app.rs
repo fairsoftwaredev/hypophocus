@@ -80,6 +80,8 @@ pub struct Experiment {
     pub config: Option<serde_json::Value>,
     /// ... and as they were in the last run
     pub last_run: Option<serde_json::Value>,
+    /// What the last run found worth a look [`to_check` in results.json]
+    pub to_check: Vec<String>,
     /// The settings screen, while it is open in place of the photo
     pub settings_screen: Option<settings::Screen>,
     pub frames: Vec<PathBuf>,
@@ -282,6 +284,7 @@ impl App {
             settings_error: None,
             config: None,
             last_run: None,
+            to_check: Vec::new(),
             settings_screen: None,
             frames: Vec::new(),
             frames_error: None,
@@ -333,6 +336,7 @@ impl Experiment {
         self.frames_error = None;
         self.result_dir = None;
         self.last_run = None;
+        self.to_check.clear();
         self.cuts = None;
         self.textures.clear();
         self.loader = None;
@@ -348,14 +352,20 @@ impl Experiment {
         }
         self.frame = self.frame.min(self.frames.len().saturating_sub(1));
         self.load_corrections();
+        let names: Vec<String> = self.frames.iter().map(|f| name_of_photo(f)).collect();
+        self.cuts = Cuts::load(&conf.join(CUTS), &names).ok();
         if let Ok(cfg) = PlateConfig::load(&self.toml) {
             let dir = cfg.result_dir();
-            let names: Vec<String> = self.frames.iter().map(|f| name_of_photo(f)).collect();
-            self.cuts = Cuts::load(&conf.join(CUTS), &names).ok();
-            self.last_run = std::fs::read(dir.join("raw_data").join("results.json"))
+            let results = std::fs::read(dir.join("raw_data").join("results.json"));
+            let results = results
                 .ok()
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .and_then(|mut v| v.get_mut("settings").map(serde_json::Value::take));
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            if let Some(mut v) = results {
+                let mut take = |k| v.get_mut(k).map(serde_json::Value::take);
+                self.last_run = take("settings");
+                let notes = take("to_check").and_then(|n| serde_json::from_value(n).ok());
+                self.to_check = notes.unwrap_or_default();
+            }
             self.result_dir = Some(dir.canonicalize().unwrap_or(dir));
         }
         self.read_config();
@@ -1283,6 +1293,19 @@ fn experiment_panel(
                 e.next_suggestion();
             }
         }
+    }
+
+    // Found by the last run
+    if !e.to_check.is_empty() && e.cuts.is_some() {
+        ui.add_space(8.0);
+        ui.separator();
+        let title = format!("Worth a look: {}", e.to_check.len());
+        let title = egui::RichText::new(title).strong().color(look::warn(ui));
+        egui::CollapsingHeader::new(title).id_salt("to check").show(ui, |ui| {
+            for note in &e.to_check {
+                ui.add(egui::Label::new(egui::RichText::new(note).small()).wrap());
+            }
+        });
     }
 
     // Corrections
