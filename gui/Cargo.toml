@@ -27,7 +27,7 @@ rfd = "0.18"
 serde_json = "1"
 # how much memory the computer has
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-toml_edit = "0.22"
+toml_edit = "0.25"
 
 [target.'cfg(windows)'.dependencies]
 # where Documents really is [it can be moved to OneDrive]
