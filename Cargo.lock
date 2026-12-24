@@ -1121,7 +1121,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hypophocus"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "hypophocus-app"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "dirs",
