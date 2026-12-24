@@ -113,6 +113,15 @@ fn clear_cuts(args: &[String]) -> Result<()> {
         println!("No corrections: {} does not exist", path.display());
         return Ok(());
     };
+    // The photo may be given with its extension; any other dot is part of
+    // its name
+    let image = image.map(|i| {
+        let p = std::path::Path::new(&i);
+        let ext = cfg.data.extension.trim_start_matches('.');
+        let given = (p.extension()).is_some_and(|x| x.eq_ignore_ascii_case(ext));
+        let name = if given { p.file_stem() } else { p.file_name() };
+        name.unwrap_or_default().to_string_lossy().into_owned()
+    });
     let n = c.remove(image.as_deref(), seedling, cut);
     c.save(&path)?;
     println!(

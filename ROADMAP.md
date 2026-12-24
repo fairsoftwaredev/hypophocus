@@ -177,8 +177,20 @@ Open for the re-tracing:
 
 ## Other open items
 
-- **Code review findings:** go through them again on the current code
-  before fixing any [much has changed since the review].
+- **Code review findings** [gone through again on 0.1.9]:
+  - Done: no lost work [damaged corrections or list of experiments are
+    kept and told about, files are never half-written, undo with a dot in
+    the photo's name, corrections made during a run, lines after photos
+    were added or removed, a second run on the same files, *Delete every
+    correction?* moving to another experiment, a crashed run].
+  - Next: no silent surprises [photo order, colliding group names, old
+    result files, SEM of one seedling, clear lines rejected, sudden tip
+    angle jumps, 2 to 4 photos, hidden Mac files].
+  - Then run the tests on GitHub automatically.
+  - Last, for Sarah to compare before and after, as numbers change: one
+    short line ends every curvature map; growth too low while a stem
+    bends; short bent stems dropped as horizontal; other camera scales;
+    REGR in the first mm.
 - **Single photo, cotyledons** [follow-up]: with one photo the cotyledons
   are missed more often than in a series [about 8 of 49 seedlings in each
   photo of Sarah's plate], and 13 % of the tip angles are more than 10

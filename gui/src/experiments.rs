@@ -9,6 +9,7 @@
 //! moved to OneDrive].
 
 use anyhow::{bail, Context, Result};
+use hypophocus::files::{replace, set_aside};
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -93,9 +94,37 @@ pub fn name_of(toml: &Path) -> String {
     })
 }
 
-/// The app's own file, if there is one that can be read.
+/// The app's own file; None: there is none yet. An error when it can't be
+/// read or makes no sense.
+fn load_app_file(base: &Path) -> Result<Option<DocumentMut>> {
+    let f = base.join(LIST);
+    match std::fs::read_to_string(&f) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("could not read {}", f.display())),
+        Ok(s) => {
+            let doc = s.parse::<DocumentMut>();
+            Ok(Some(doc.with_context(|| format!("{} is damaged", f.display()))?))
+        }
+    }
+}
+
 fn read_app_file(base: &Path) -> Option<DocumentMut> {
-    std::fs::read_to_string(base.join(LIST)).ok()?.parse().ok()
+    load_app_file(base).ok().flatten()
+}
+
+/// A damaged list of experiments is renamed, to be kept, and a new one
+/// started: what to tell the user, if so.
+pub fn check_list(base: &Path) -> Option<String> {
+    load_app_file(base).err()?;
+    Some(match set_aside(&base.join(LIST)) {
+        Ok(kept) => format!(
+            "The list of your experiments was damaged and starts empty. The experiments \
+             themselves are not lost: add each again with Open experiment... The old list \
+             is kept as {}",
+            kept.display()
+        ),
+        Err(e) => format!("The list of your experiments can't be read: {e:#}"),
+    })
 }
 
 /// Light, dark or like the system, as chosen in the app [saved with the
@@ -155,6 +184,11 @@ fn write_app_file(
 ) -> Result<()> {
     std::fs::create_dir_all(base)
         .with_context(|| format!("could not make the folder {}", base.display()))?;
+    let f = base.join(LIST);
+    // Never over a list that could not be read
+    if load_app_file(base).is_err() {
+        set_aside(&f)?;
+    }
     let mut doc = DocumentMut::new();
     let a: toml_edit::Array = v.iter().map(|p| p.display().to_string()).collect();
     doc["experiments"] = toml_edit::value(a);
@@ -168,8 +202,7 @@ fn write_app_file(
         doc["appearance"] = toml_edit::value(c.2);
     }
     doc["photo_memory_gb"] = toml_edit::value(photo_memory);
-    let f = base.join(LIST);
-    std::fs::write(&f, doc.to_string()).with_context(|| format!("could not write {}", f.display()))
+    replace(&f, &doc.to_string())
 }
 
 /// The experiments opened before, by name.
@@ -332,8 +365,7 @@ pub fn write_settings(toml: &Path, st: &Settings) -> Result<()> {
     set(&mut doc, "data", "extension", st.extension.as_str());
     set(&mut doc, "data", "hours_per_frame", st.hours_per_frame);
     set(&mut doc, "detection", "pix_per_mm", st.pix_per_mm);
-    std::fs::write(toml, doc.to_string())
-        .with_context(|| format!("could not write {}", toml.display()))
+    replace(toml, &doc.to_string())
 }
 
 /// Every setting as `hypophocus run` would read it from settings.toml
@@ -371,7 +403,7 @@ pub fn write_values(
     }
     let text = doc.to_string();
     hypophocus::plate::PlateConfig::parse(&text)?;
-    std::fs::write(toml, text).with_context(|| format!("could not write {}", toml.display()))
+    replace(toml, &text)
 }
 
 /// `select`, `exclude`, `[groups]` and `[group_colours]` of settings.toml.
@@ -472,8 +504,7 @@ pub fn write_picked(toml: &Path, p: &crate::seedlings::Picked) -> Result<()> {
             t.insert(name, toml_edit::value(hypophocus::plot::hex(c)));
         }
     }
-    std::fs::write(toml, doc.to_string())
-        .with_context(|| format!("could not write {}", toml.display()))
+    replace(toml, &doc.to_string())
 }
 
 fn read(toml: &Path) -> Result<DocumentMut> {

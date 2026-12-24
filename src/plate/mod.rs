@@ -510,6 +510,8 @@ pub struct PlateResult {
     /// Suggested lines left out of the analysis [open or ignored, see
     /// guided.rs], in seedling and frame order
     pub suggestions: Vec<Suggested>,
+    /// The corrections by hand it was made with
+    pub corrections: cuts::Corrections,
 }
 
 /// A suggested line left out of the analysis: not decided yet, or ignored.
@@ -1469,6 +1471,7 @@ pub fn run_again(
 
     photos.leave(memory);
     Ok(PlateResult {
+        corrections: corr,
         fits,
         frames,
         tracks,

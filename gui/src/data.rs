@@ -2,6 +2,7 @@
 //! and the photos, loaded in the background.
 
 use anyhow::{Context, Result};
+use hypophocus::plate::cuts::Corrections;
 use hypophocus::plate::filters::{percentile, Gray};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -36,7 +37,7 @@ pub struct FrameCuts {
 #[derive(Clone, Debug)]
 pub struct SeedlingCuts {
     pub number: usize,
-    /// Per photo [None: not found in it]
+    /// Per photo of the folder as it is now [None: not found in it]
     pub frames: Vec<Option<FrameCuts>>,
 }
 
@@ -44,6 +45,11 @@ pub struct SeedlingCuts {
 #[derive(Clone, Debug, Default)]
 pub struct Cuts {
     pub seedlings: Vec<SeedlingCuts>,
+    /// Photos were added, removed or renamed since the run
+    pub other_photos: bool,
+    /// The corrections the run used [None: a run before 0.1.10, which did
+    /// not note them]
+    pub used: Option<Corrections>,
 }
 
 fn xy(v: &Value) -> Option<[f32; 2]> {
@@ -59,23 +65,56 @@ fn cut(v: &Value) -> Option<Cut> {
 }
 
 impl Cuts {
-    pub fn load(path: &Path) -> Result<Self> {
+    /// The cuts in `path`, each photo's found by its name: `photos` are
+    /// those in the folder now [names without extension], which need not be
+    /// those of the run.
+    pub fn load(path: &Path, photos: &[String]) -> Result<Self> {
         let s = std::fs::read_to_string(path)
             .with_context(|| format!("could not read {}", path.display()))?;
         let v: Value = serde_json::from_str(&s)
             .with_context(|| format!("{} is not valid JSON", path.display()))?;
-        let seedlings = v
+        let list = v
             .get("seedlings")
             .and_then(Value::as_array)
-            .context("cuts.json has no seedlings")?
+            .context("cuts.json has no seedlings")?;
+        // The photos of the run, in its order. Before 0.1.10 they were only
+        // named where a seedling was found: None where none was
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        let run: Vec<Option<String>> = match v.get("images").and_then(Value::as_array) {
+            Some(a) => a.iter().map(text).collect(),
+            None => {
+                let frames = |s: &Value| s.get("frames").and_then(Value::as_array).cloned();
+                let all: Vec<Vec<Value>> = list.iter().filter_map(frames).collect();
+                (0..all.iter().map(Vec::len).max().unwrap_or(0))
+                    .map(|k| all.iter().find_map(|f| text(f.get(k)?.get("image")?)))
+                    .collect()
+            }
+        };
+        // Where each photo of now was in the run
+        let place: Vec<Option<usize>> = photos
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                (run.iter().position(|r| r.as_ref() == Some(name)))
+                    .or_else(|| (i < run.len() && run[i].is_none()).then_some(i))
+            })
+            .collect();
+        // [not known from an older file without any seedling]
+        let known = v.get("images").is_some() || !run.is_empty();
+        let changed = place.iter().enumerate().any(|(i, p)| *p != Some(i));
+        let other_photos = known && (changed || run.len() != photos.len());
+        let used = v
+            .get("corrections")
+            .and_then(|c| serde_json::from_value(c.clone()).ok());
+        let seedlings = list
             .iter()
             .filter_map(|s| {
                 let number = s.get("seedling")?.as_u64()? as usize;
-                let frames = s
-                    .get("frames")?
-                    .as_array()?
+                let frames = s.get("frames")?.as_array()?;
+                let frames = place
                     .iter()
-                    .map(|f| {
+                    .map(|k| {
+                        let f = frames.get((*k)?)?;
                         if f.is_null() {
                             return None;
                         }
@@ -100,7 +139,11 @@ impl Cuts {
                 Some(SeedlingCuts { number, frames })
             })
             .collect();
-        Ok(Cuts { seedlings })
+        Ok(Cuts {
+            seedlings,
+            other_photos,
+            used,
+        })
     }
 }
 

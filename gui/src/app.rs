@@ -10,7 +10,7 @@ use crate::viewer::{self, View};
 use hypophocus::plate::cuts::{Correction, Corrections, Decision, End, CORRECTIONS, CUTS};
 use hypophocus::plate::{list_frames, Memory, PlateConfig};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub struct App {
@@ -21,6 +21,10 @@ pub struct App {
     /// An experiment in the list whose settings file is gone
     missing: Option<experiments::Entry>,
     pub exp: Option<Experiment>,
+    /// Other experiments whose analysis still runs, or failed
+    background: Vec<Experiment>,
+    /// The list of experiments was damaged: what became of it
+    list_note: Option<String>,
     /// Asks before deleting all corrections
     confirm_clear_all: bool,
     /// The "How to correct" window
@@ -84,6 +88,11 @@ pub struct Experiment {
     pub result_dir: Option<PathBuf>,
     pub cuts: Option<Cuts>,
     pub corrections: Corrections,
+    /// The corrections file can't be read
+    pub corrections_error: Option<String>,
+    /// What became of the corrections file: not saved, or kept under
+    /// another name
+    pub corrections_note: Option<String>,
     /// Corrections or settings changed since the last analysis
     pub unanalysed: bool,
     /// Seedlings and groups as saved in settings.toml
@@ -102,6 +111,8 @@ pub struct Experiment {
     loader: Option<Loader>,
     pub photo_error: Option<String>,
     run: Option<Receiver<RunMsg>>,
+    /// The last analysis ended with an error
+    failed: bool,
     /// Photos and lines of the last run, for the next: empty during a run
     memory: Arc<Mutex<Memory>>,
     /// Most memory for those photos [bytes]
@@ -118,6 +129,14 @@ pub struct Experiment {
     pub hover_suggestion: Option<(usize, egui::Rect)>,
     /// Where the photo was drawn last [screen]
     pub last_canvas: Option<egui::Rect>,
+}
+
+/// How the note about corrections that could not be saved begins.
+const NOT_SAVED: &str = "The corrections could not be saved";
+
+/// A photo's name without extension, as corrections and cuts.json use it.
+fn name_of_photo(p: &Path) -> String {
+    p.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Gigabytes, as shown, in bytes.
@@ -191,6 +210,7 @@ fn memory_hints(gb: f64, photos: &[usize], ram: Option<f64>) -> Vec<String> {
 
 impl App {
     pub fn new(base: PathBuf) -> Self {
+        let list_note = experiments::check_list(&base);
         let experiments = experiments::list(&base);
         let appearance = experiments::read_appearance(&base);
         let photo_memory = experiments::read_photo_memory(&base);
@@ -201,6 +221,8 @@ impl App {
             new_error: None,
             missing: None,
             exp: None,
+            background: Vec::new(),
+            list_note,
             confirm_clear_all: false,
             help: Default::default(),
             analysis_height: 150.0,
@@ -212,9 +234,41 @@ impl App {
         }
     }
 
+    /// Close the open experiment. While its analysis runs it is kept in the
+    /// background, so that it can't be started a second time on the same
+    /// files.
+    fn close(&mut self) {
+        self.confirm_clear_all = false;
+        if let Some(mut e) = self.exp.take().filter(Experiment::running) {
+            e.drag = None;
+            e.hover_suggestion = None;
+            e.settings_screen = None;
+            e.textures.clear();
+            e.loader = None;
+            self.background.push(e);
+        }
+    }
+
     /// Open the experiment of settings file `toml`.
     pub fn open(&mut self, toml: &Path) {
         self.missing = None;
+        self.close();
+        let same = |a: &Path| match (a.canonicalize(), toml.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => a == toml,
+        };
+        let before = self.background.iter().position(|e| same(&e.toml));
+        let before = before.map(|i| self.background.remove(i));
+        // The log of an analysis that failed in the background
+        let log = match before {
+            Some(mut e) if e.running() => {
+                e.set_photo_memory(bytes(self.photo_memory));
+                self.exp = Some(e);
+                return;
+            }
+            Some(e) => e.log,
+            None => Vec::new(),
+        };
         let mut e = Experiment {
             name: experiments::name_of(toml),
             toml: toml.to_path_buf(),
@@ -234,6 +288,8 @@ impl App {
             result_dir: None,
             cuts: None,
             corrections: Corrections::default(),
+            corrections_error: None,
+            corrections_note: None,
             unanalysed: false,
             picked: Picked::default(),
             fields: Fields::default(),
@@ -246,11 +302,12 @@ impl App {
             loader: None,
             photo_error: None,
             run: None,
+            failed: false,
             memory: Default::default(),
             photo_memory: bytes(self.photo_memory),
             photo_bytes: None,
             started: None,
-            log: Vec::new(),
+            log,
             drag: None,
             hover_suggestion: None,
             last_canvas: None,
@@ -290,13 +347,11 @@ impl Experiment {
             Err(err) => self.frames_error = Some(format!("{err:#}")),
         }
         self.frame = self.frame.min(self.frames.len().saturating_sub(1));
+        self.load_corrections();
         if let Ok(cfg) = PlateConfig::load(&self.toml) {
             let dir = cfg.result_dir();
-            self.cuts = Cuts::load(&conf.join(CUTS)).ok();
-            self.corrections = Corrections::load(&conf.join(CORRECTIONS))
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+            let names: Vec<String> = self.frames.iter().map(|f| name_of_photo(f)).collect();
+            self.cuts = Cuts::load(&conf.join(CUTS), &names).ok();
             self.last_run = std::fs::read(dir.join("raw_data").join("results.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
@@ -324,18 +379,15 @@ impl Experiment {
 
     /// Image name of the shown photo [no extension], as corrections use it.
     pub fn image_name(&self) -> Option<String> {
-        self.frames
-            .get(self.frame)
-            .and_then(|p| p.file_stem())
-            .map(|s| s.to_string_lossy().into_owned())
+        self.frames.get(self.frame).map(|p| name_of_photo(p))
     }
 
     pub fn hours(&self) -> f64 {
         self.frame as f64 * self.settings.hours_per_frame
     }
 
-    /// Whether anything changed since the last analysis: the corrections
-    /// saved after it, or the settings not those it ran with.
+    /// Whether anything changed since the last analysis: the corrections,
+    /// the settings or the photos are not those it ran with.
     fn compare(&mut self) {
         let conf = self.config_dir();
         let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -348,7 +400,15 @@ impl Experiment {
             // Not known [results moved or deleted]: by date
             _ => after(self.toml.clone()),
         };
-        self.unanalysed = self.cuts.is_some() && (settings || after(conf.join(CORRECTIONS)));
+        self.unanalysed = self.cuts.as_ref().is_some_and(|c| {
+            let corrections = match &c.used {
+                // Can't be read: told where they are shown
+                _ if self.corrections_error.is_some() => false,
+                Some(used) => !used.same(&self.corrections),
+                None => after(conf.join(CORRECTIONS)),
+            };
+            settings || corrections || c.other_photos
+        });
     }
 
     fn read_config(&mut self) {
@@ -412,13 +472,55 @@ impl Experiment {
         }
     }
 
-    pub fn save_corrections(&mut self) {
-        let dir = self.config_dir();
-        if let Err(err) = self.corrections.save(&dir.join(CORRECTIONS)) {
-            self.log
-                .push(format!("Error: could not save the corrections: {err:#}"));
+    fn load_corrections(&mut self) {
+        let c = Corrections::load(&self.config_dir().join(CORRECTIONS));
+        self.corrections_error = c.as_ref().err().map(|err| format!("{err:#}"));
+        self.corrections = c.ok().flatten().unwrap_or_default();
+    }
+
+    /// Keep a corrections file that can't be read under another name, to
+    /// start a new one. Whether that worked.
+    pub fn set_corrections_aside(&mut self) -> bool {
+        match hypophocus::files::set_aside(&self.config_dir().join(CORRECTIONS)) {
+            Ok(kept) => {
+                self.corrections_error = None;
+                self.corrections_note = Some(format!(
+                    "The corrections that could not be read are kept in {}",
+                    kept.file_name().unwrap_or_default().to_string_lossy()
+                ));
+                self.compare();
+                true
+            }
+            Err(err) => {
+                self.corrections_note = Some(format!("{err:#}"));
+                false
+            }
         }
-        self.unanalysed = true;
+    }
+
+    /// Before the corrections are changed: a file that could not be read is
+    /// read once more, else kept under another name; never overwritten.
+    fn ready_to_correct(&mut self) -> bool {
+        if self.corrections_error.is_some() {
+            self.load_corrections();
+        }
+        self.corrections_error.is_none() || self.set_corrections_aside()
+    }
+
+    pub fn save_corrections(&mut self) {
+        let f = self.config_dir().join(CORRECTIONS);
+        match self.corrections.save(&f) {
+            Ok(()) => {
+                // Saved after all
+                if self.corrections_note.as_ref().is_some_and(|n| n.starts_with(NOT_SAVED)) {
+                    self.corrections_note = None;
+                }
+            }
+            Err(err) => self.corrections_note = Some(format!("{NOT_SAVED}: {err:#}")),
+        }
+        self.compare();
+        // How a run before 0.1.10 used them is only known by date
+        self.unanalysed |= self.cuts.as_ref().is_some_and(|c| c.used.is_none());
     }
 
     /// The guide points of a seedling in the shown photo, from the base up
@@ -440,6 +542,9 @@ impl Experiment {
         let Some(image) = self.image_name() else {
             return;
         };
+        if !self.ready_to_correct() {
+            return;
+        }
         let r1 = |v: f32| (v as f64 * 10.0).round() / 10.0;
         let points: Vec<[f64; 2]> = points.iter().map(|p| [r1(p[1]), r1(p[0])]).collect();
         self.corrections.set_guides(&image, seedling_number, &points);
@@ -451,6 +556,9 @@ impl Experiment {
         let Some(image) = self.image_name() else {
             return;
         };
+        if !self.ready_to_correct() {
+            return;
+        }
         self.corrections.set(Correction {
             image,
             seedling: seedling_number,
@@ -563,6 +671,9 @@ impl Experiment {
         let Some(image) = self.image_name() else {
             return;
         };
+        if !self.ready_to_correct() {
+            return;
+        }
         self.corrections.decide(&image, seedling_number, decision);
         self.save_corrections();
     }
@@ -607,6 +718,7 @@ impl Experiment {
         let ctx = ctx.clone();
         let memory = self.memory.clone();
         let limit = self.photo_memory;
+        self.failed = false;
         self.log.clear();
         self.log.push("Analysis started...".into());
         self.started = Some(std::time::Instant::now());
@@ -636,14 +748,20 @@ impl Experiment {
         self.run = Some(rx);
     }
 
-    /// Messages from the analysis and the photo loader.
-    fn poll(&mut self, ctx: &egui::Context) {
+    /// Messages from the analysis.
+    fn poll_run(&mut self) {
         if let Some(rx) = &self.run {
             let mut finished = None;
-            while let Ok(m) = rx.try_recv() {
-                match m {
-                    RunMsg::Log(s) => self.log.push(s),
-                    RunMsg::Done(r) => finished = Some(r),
+            loop {
+                match rx.try_recv() {
+                    Ok(RunMsg::Log(s)) => self.log.push(s),
+                    Ok(RunMsg::Done(r)) => finished = Some(r),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        // Gone without a result: it crashed
+                        finished.get_or_insert(Err("the analysis stopped unexpectedly".into()));
+                        break;
+                    }
                 }
             }
             if let Some(r) = finished {
@@ -657,13 +775,21 @@ impl Experiment {
                         self.log.push(format!("Analysis finished in {took}."));
                         self.unanalysed = false;
                     }
-                    Err(e) => self.log.push(format!("Error: {e}")),
+                    Err(e) => {
+                        self.log.push(format!("Error: {e}"));
+                        self.failed = true;
+                    }
                 }
                 let frame = self.frame;
                 self.reload();
                 self.frame = frame.min(self.frames.len().saturating_sub(1));
             }
         }
+    }
+
+    /// Messages from the analysis and the photo loader.
+    fn poll(&mut self, ctx: &egui::Context) {
+        self.poll_run();
         if self.loader.is_none() && !self.frames.is_empty() {
             let c = ctx.clone();
             self.loader = Some(Loader::new(move || c.request_repaint()));
@@ -695,9 +821,7 @@ impl Experiment {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(e) = &mut self.exp {
-            e.poll(ctx);
-        }
+        self.poll(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -777,6 +901,11 @@ impl App {
     /// Poll the background work [the tests call this; the window calls
     /// it through logic].
     pub fn poll(&mut self, ctx: &egui::Context) {
+        // Finished in the background: only an error is still to be shown
+        self.background.retain_mut(|e| {
+            e.poll_run();
+            e.running() || e.failed
+        });
         if let Some(e) = &mut self.exp {
             e.poll(ctx);
         }
@@ -900,6 +1029,10 @@ impl App {
                 });
             });
             ui.add_space(4.0);
+            if let Some(note) = &self.list_note {
+                let text = egui::RichText::new(note).small().color(look::warn(ui));
+                ui.add(egui::Label::new(text).wrap());
+            }
             if self.experiments.is_empty() {
                 ui.label(egui::RichText::new("No experiments yet.").italics());
             }
@@ -908,7 +1041,11 @@ impl App {
             for x in &self.experiments {
                 let on = current.as_ref() == Some(&x.toml)
                     || self.missing.as_ref().is_some_and(|m| m.toml == x.toml);
-                let label = if x.found {
+                let behind = self.background.iter().find(|e| e.toml == x.toml);
+                let label = if let Some(e) = behind {
+                    let state = if e.running() { "analysing" } else { "analysis failed" };
+                    egui::RichText::new(format!("{} [{state}]", x.name))
+                } else if x.found {
                     egui::RichText::new(&x.name)
                 } else {
                     egui::RichText::new(format!("{} [not found]", x.name)).weak()
@@ -919,6 +1056,7 @@ impl App {
             }
             if let Some(x) = open {
                 if !x.found {
+                    self.close();
                     self.exp = None;
                     self.missing = Some(x);
                 } else if current.as_ref() != Some(&x.toml) {
@@ -1021,6 +1159,19 @@ fn experiment_panel(
     confirm_clear_all: &mut bool,
     help: &mut crate::help::Help,
 ) {
+    // First, not to be missed
+    if let Some(err) = &e.corrections_error {
+        ui.colored_label(look::error(ui), format!("Your corrections can't be read: {err}"));
+        ui.small("The next correction, or this button, starts a new file. The old one is kept under another name.");
+        if ui.button("Start without them").clicked() {
+            e.set_corrections_aside();
+        }
+        ui.add_space(8.0);
+    }
+    if let Some(note) = &e.corrections_note {
+        ui.colored_label(look::warn(ui), note);
+        ui.add_space(8.0);
+    }
     // Photos
     ui.label(egui::RichText::new("Photos").strong());
     ui.add(egui::Label::new(egui::RichText::new(e.photos.display().to_string()).small()).wrap());

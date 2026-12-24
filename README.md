@@ -192,7 +192,9 @@ or type the path in Terminal].
      check: its suggested line is drawn faint and not listed.
 
    Corrections are saved in `configuration/cut_corrections.json` as you go [see
-   below]; press *Re-run analysis* to use them.
+   below]; press *Re-run analysis* to use them. Should that file be damaged,
+   the app says so and keeps it as `cut_corrections.unreadable.json` when
+   you start new ones.
 
    Quickest way, shown as a tip above *Re-run analysis*: correct the cut
    points in the **last photo** first and re-run: the corrections are
@@ -527,7 +529,7 @@ Folders: `configuration/` is the folder of `settings.toml`; `raw_data/`,
 | `plots/groups_overlay.png` | all groups together: mean +- standard error of velocity, REGR and tip angle, each group in its colour [`[group_colours]`] |
 | `raw_data/results.json` | the settings and every number above |
 | `configuration/midlines.json` | every seedling's midline per frame [x, y pixels, base to apex] |
-| `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting |
+| `configuration/cuts.json` | every cut point per seedling and frame [x, y pixels]: automatic or corrected, and where the automatic one is; and the whole detected midline before cutting. Also the photos and corrections the run used: the app compares them to know whether a new run is needed |
 | `configuration/cut_corrections.json` | your corrections [never written by `hypophocus run`; see above] |
 | `timelapse/plain/seedling_<n>.gif`, `timelapse/plain/group_<name>.gif` | an animated GIF of each seedling [and each group, up to 3 seedlings a row] over all photos: the plants, with seedling number and hour [`plot.timelapse_labels`]. `plot.timelapse = true` turns the timelapses on [a few seconds longer runs and 1 MB per seedling and kind; the curvature of a large group 5 to 10 MB] |
 | `timelapse/midline/` | the same with the analysed midline, in its group's colour, and the cut points [`plot.timelapse_midlines = true`] |

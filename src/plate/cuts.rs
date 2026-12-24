@@ -150,8 +150,38 @@ impl Corrections {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let s = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, s + "\n")
-            .with_context(|| format!("could not write {}", path.display()))
+        crate::files::replace(path, &(s + "\n"))
+    }
+
+    /// Whether both say the same, in whatever order they were made.
+    pub fn same(&self, other: &Self) -> bool {
+        type Entry<'a> = (&'a str, usize, u8, f64, f64);
+        fn key<'a>(p: &Entry<'a>) -> (&'a str, usize, u8) {
+            (p.0, p.1, p.2)
+        }
+        fn all(c: &Corrections) -> [Vec<Entry<'_>>; 3] {
+            let cuts = (c.corrections.iter())
+                .map(|c| (c.image.as_str(), c.seedling, c.cut as u8, c.x, c.y))
+                .collect::<Vec<_>>();
+            let guides = (c.guides.iter())
+                .map(|c| (c.image.as_str(), c.seedling, 2, c.x, c.y))
+                .collect();
+            let decisions = (c.suggestions.iter())
+                .map(|c| (c.image.as_str(), c.seedling, 3 + c.decision as u8, 0.0, 0.0))
+                .collect();
+            [cuts, guides, decisions].map(|mut v| {
+                // The guide points of a line stay in their order along it
+                v.sort_by(|a, b| key(a).cmp(&key(b)));
+                v
+            })
+        }
+        let (a, b) = (all(self), all(other));
+        a.iter().zip(&b).all(|(a, b)| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(p, q)| {
+                    key(p) == key(q) && (p.3 - q.3).abs() < 1e-6 && (p.4 - q.4).abs() < 1e-6
+                })
+        })
     }
 
     /// Add a correction, in place of an earlier one for the same image,
@@ -170,30 +200,30 @@ impl Corrections {
     /// Remove the corrections that match every filter given [none given:
     /// all of them], and, without a `cut` filter, the decisions about
     /// suggested lines and the guide points that match; returns how many
-    /// were removed.
+    /// were removed. `image`: its name as in the corrections [a dot in it
+    /// is part of the name].
     pub fn remove(
         &mut self,
         image: Option<&str>,
         seedling: Option<usize>,
         cut: Option<End>,
     ) -> usize {
-        let image = image.map(image_name);
         let count = |c: &Self| c.corrections.len() + c.suggestions.len() + c.guides.len();
         let before = count(self);
         self.corrections.retain(|c| {
-            let hit = image.as_ref().map_or(true, |i| *i == c.image)
+            let hit = image.map_or(true, |i| i == c.image)
                 && seedling.map_or(true, |s| s == c.seedling)
                 && cut.map_or(true, |e| e == c.cut);
             !hit
         });
         if cut.is_none() {
             self.suggestions.retain(|c| {
-                let hit = image.as_ref().map_or(true, |i| *i == c.image)
+                let hit = image.map_or(true, |i| i == c.image)
                     && seedling.map_or(true, |s| s == c.seedling);
                 !hit
             });
             self.guides.retain(|c| {
-                let hit = image.as_ref().map_or(true, |i| *i == c.image)
+                let hit = image.map_or(true, |i| i == c.image)
                     && seedling.map_or(true, |s| s == c.seedling);
                 !hit
             });
@@ -784,6 +814,40 @@ pub fn carry(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_same_corrections_in_another_order() {
+        let cut = |image: &str, seedling, cut, x| Correction {
+            image: image.into(),
+            seedling,
+            cut,
+            x,
+            y: 5.0,
+        };
+        let mut a = Corrections::default();
+        a.set(cut("p1", 1, End::Top, 1.0));
+        a.set(cut("p1", 1, End::Bottom, 2.0));
+        a.set_guides("p1", 1, &[[9.0, 1.0], [5.0, 2.0]]);
+        a.set_guides("p2", 1, &[[4.0, 3.0]]);
+        a.decide("p3", 2, Some(Decision::Accept));
+        let mut b = Corrections::default();
+        b.set_guides("p2", 1, &[[4.0, 3.0]]);
+        b.decide("p3", 2, Some(Decision::Accept));
+        b.set_guides("p1", 1, &[[9.0, 1.0], [5.0, 2.0]]);
+        b.set(cut("p1", 1, End::Bottom, 2.0));
+        assert!(!a.same(&b) && !b.same(&a), "one is missing");
+        b.set(cut("p1", 1, End::Top, 1.0));
+        assert!(a.same(&b) && b.same(&a));
+        // Another place, decision or order along the line: not the same
+        let but = |f: &dyn Fn(&mut Corrections)| {
+            let mut c = b.clone();
+            f(&mut c);
+            !a.same(&c)
+        };
+        assert!(but(&|c| c.set(cut("p1", 1, End::Top, 1.1))));
+        assert!(but(&|c| c.decide("p3", 2, Some(Decision::Ignore))));
+        assert!(but(&|c| c.set_guides("p1", 1, &[[5.0, 2.0], [9.0, 1.0]])));
+    }
+
+    #[test]
     fn far_points_belong_unless_on_a_neighbour() {
         let up = |x: f64, from: usize, to: usize| -> Vec<[f64; 2]> {
             (from..to).rev().map(|y| [y as f64, x]).collect()
@@ -997,7 +1061,8 @@ mod tests {
         // a single correction
         assert_eq!(k.remove(Some("A"), Some(1), Some(End::Bottom)), 1);
         // a whole frame [the extension is ignored]
-        assert_eq!(k.remove(Some("A.tif"), None, None), 2);
+        assert_eq!(k.remove(Some("A.tif"), None, None), 0, "another name");
+        assert_eq!(k.remove(Some("A"), None, None), 2);
         assert_eq!(k.corrections, vec![c("B", 1, End::Top, 4.0)]);
         // all
         assert_eq!(k.remove(None, None, None), 1);

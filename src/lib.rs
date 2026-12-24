@@ -6,6 +6,7 @@
 //! HypoQuantyl; the port of the original pipeline lives on the `rust` branch.
 
 pub mod bending;
+pub mod files;
 pub mod image;
 pub mod matlab;
 pub mod matrix;
